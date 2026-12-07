@@ -295,23 +295,29 @@ private fun HourlyCard(f: Forecast) {
 @Composable
 private fun HourCell(h: HourWeather, isNow: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(52.dp)) {
-        Text(if (isNow) "Maint." else "${h.time.hour} h", color = White, fontSize = 14.sp, fontWeight = if (isNow) FontWeight.Bold else FontWeight.Medium)
+        Fit(if (isNow) "Maint." else "${h.time.hour} h", 14, if (isNow) FontWeight.Bold else FontWeight.Medium)
         Box(Modifier.height(46.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 GlyphIcon(Glyph.weather(h.code, h.isDay), 28.dp)
                 if (h.precipProbability >= 20) Text("${h.precipProbability} %", color = Blue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        Text(Units.temp(h.temperature), color = White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        Fit(Units.temp(h.temperature), 18, FontWeight.Medium)
     }
 }
+
+/** Texte d'une case horaire : une seule ligne, qui rapetisse avec un gros texte au lieu de se couper (« Couche-r »). */
+@Composable
+private fun Fit(text: String, size: Int, weight: FontWeight) = androidx.compose.foundation.text.BasicText(text, maxLines = 1, softWrap = false,
+    style = androidx.compose.ui.text.TextStyle(color = White, fontSize = size.sp, fontWeight = weight),
+    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = size.sp, stepSize = 0.5.sp))
 
 @Composable
 private fun SunCell(t: LocalDateTime, sunrise: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(52.dp)) {
-        Text(t.format(hm), color = White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Fit(t.format(hm), 14, FontWeight.Medium)
         Box(Modifier.height(46.dp), contentAlignment = Alignment.Center) { GlyphIcon(if (sunrise) Glyph.SUNRISE else Glyph.SUNSET, 28.dp) }
-        Text(if (sunrise) "Lever" else "Coucher", color = White, fontSize = 13.sp)
+        Fit(if (sunrise) "Lever" else "Coucher", 13, FontWeight.Normal)
     }
 }
 
