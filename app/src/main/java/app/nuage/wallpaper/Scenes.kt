@@ -19,15 +19,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import app.nuage.data.Forecast
 import app.nuage.data.WeatherCodes
 import app.nuage.ui.SkyMood
+import app.nuage.ui.moodOf
 import app.nuage.ui.skyGradient
 import app.nuage.ui.skyLayers
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -47,25 +46,15 @@ data class WeatherNow(
 fun weatherNow(f: Forecast, at: Instant = Instant.now()): WeatherNow {
     val zone = runCatching { ZoneId.of(f.timezone) }.getOrDefault(ZoneId.systemDefault())
     val local = LocalDateTime.ofInstant(at, zone)
-    val hour = local.truncatedTo(ChronoUnit.HOURS)
-    // Prévision de l'heure si elle existe, sinon les dernières conditions observées
-    val h = if (Duration.between(f.current.time, local).abs().toMinutes() < 60) null else f.hourly.firstOrNull { it.time == hour }
-    val code = h?.code ?: f.current.code
-    val isDay = h?.isDay ?: f.current.isDay
-    val precipitation = h?.precipitation ?: f.current.precipitation
+    // Même calcul que le widget et l'appli (temps, jour ou nuit, lueur du matin et du soir)
+    val now = f.at(at)
     val today = f.daily.firstOrNull { it.date == local.toLocalDate() }
-    fun near(t: LocalDateTime?) = t != null && abs(Duration.between(t, local).toMinutes()) <= 50
-    val phase = when {
-        near(today?.sunrise) || near(today?.sunset) -> SkyMood.Phase.GOLDEN
-        isDay -> SkyMood.Phase.DAY
-        else -> SkyMood.Phase.NIGHT
-    }
     val rise = today?.sunrise
     val set = today?.sunset
     val progress = if (rise != null && set != null && local.isAfter(rise) && local.isBefore(set)) {
         (Duration.between(rise, local).seconds.toDouble() / Duration.between(rise, set).seconds).toFloat()
     } else null
-    return WeatherNow(SkyMood(WeatherCodes.kind(code), phase), precipitation, progress)
+    return WeatherNow(moodOf(now), now.current.precipitation, progress)
 }
 
 /** Le ciel animé de Nuage, en plein écran. */

@@ -18,6 +18,15 @@ class NuageApp : Application() {
     lateinit var repo: WeatherRepo; private set
     lateinit var updater: Updater; private set
 
+    private var updateChecked = false
+
+    /** Nouvelle version ? Une fois, à l'ouverture de l'appli (pas à chaque réveil pour le widget ou le fond d'écran). */
+    fun checkUpdateOnce() {
+        if (updateChecked || !store.autoCheckUpdates.value) return
+        updateChecked = true
+        scope.launch { updater.check() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
@@ -28,6 +37,5 @@ class NuageApp : Application() {
         Background.schedule(this)
         Background.applyTracking(this)
         Background.scheduleMorning(this)
-        scope.launch { if (store.autoCheckUpdates.value) updater.check() }
     }
 }

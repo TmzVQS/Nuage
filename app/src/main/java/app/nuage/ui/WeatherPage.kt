@@ -273,7 +273,10 @@ private data class SunSlot(override val time: LocalDateTime, val sunrise: Boolea
 private fun HourlyCard(f: Forecast) {
     val start = f.current.time.withMinute(0)
     val items = remember(f) {
-        val hours = f.hourly.filter { !it.time.isBefore(start) }.take(25).map { HourSlot(it) }
+        // « Maint. » montre le temps observé, comme le grand titre, pas la prévision de l'heure (elles peuvent différer)
+        val c = f.current
+        val hours = f.hourly.filter { !it.time.isBefore(start) }.take(25)
+            .map { HourSlot(if (it.time == start) it.copy(code = c.code, temperature = c.temperature, isDay = c.isDay) else it) }
         val sun = f.daily.flatMap { d -> listOfNotNull(d.sunrise?.let { SunSlot(it, true) }, d.sunset?.let { SunSlot(it, false) }) }
             .filter { it.time.isAfter(f.current.time) && it.time.isBefore(start.plusHours(25)) }
         (hours + sun).sortedBy { it.time }

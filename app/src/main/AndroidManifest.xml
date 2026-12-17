@@ -80,6 +80,9 @@
 
         <!-- Le téléphone a bougé (option « position en arrière-plan ») -->
         <receiver
+            android:name=".widget.HourReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".work.MovedReceiver"
             android:exported="false" />
 

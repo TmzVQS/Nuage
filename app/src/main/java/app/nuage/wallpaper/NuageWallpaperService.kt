@@ -17,6 +17,7 @@ import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
 import app.nuage.NuageApp
 import app.nuage.data.Store
+import app.nuage.widget.NuageWidget
 import app.nuage.work.Background
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -193,6 +194,8 @@ class NuageWallpaperService : WallpaperService() {
             if (place != null) { lat = place.lat; lon = place.lon }
             val f = place?.let { app.repo.loadCached(it) }
             weather = f?.let { weatherNow(it) }
+            // Le widget montre toujours le même ciel que le fond d'écran (sans requête, et seulement s'il a changé)
+            scope.launch(Dispatchers.Default) { runCatching { NuageWidget.redrawIfStale(applicationContext) } }
             // Prévisions anciennes (téléphone resté hors ligne, mise à jour retardée) : on en redemande,
             // une fois par demi-heure au plus, par la même mise à jour que les widgets
             if (place != null && (f == null || now - f.fetchedAt > 2 * 3_600_000L) && now - lastRefreshAsk > 30 * 60_000L) {

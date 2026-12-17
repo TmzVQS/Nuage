@@ -1,7 +1,11 @@
 package app.nuage.data
 
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /** Un lieu : la position actuelle, ou une ville enregistrée. */
 data class Place(
@@ -90,7 +94,26 @@ data class Forecast(
     val timezone: String,
     /** Heure du téléchargement (millisecondes), pour afficher « mis à jour il y a… ». */
     val fetchedAt: Long,
-)
+) {
+    /**
+     * Les mêmes prévisions vues à l'instant [at] : l'heure avance (par quart d'heure) et, une heure après le
+     * dernier relevé, [current] vient de la prévision heure par heure. L'appli, le widget et le fond d'écran
+     * passent tous par ici : ils montrent donc toujours le même temps, même sans nouvelle mise à jour.
+     */
+    fun at(at: Instant = Instant.now()): Forecast {
+        val zone = runCatching { ZoneId.of(timezone) }.getOrDefault(ZoneId.systemDefault())
+        val local = LocalDateTime.ofInstant(at, zone).truncatedTo(ChronoUnit.MINUTES).let { it.withMinute(it.minute / 15 * 15) }
+        if (local == current.time) return this
+        // Relevé récent : seule l'heure avance
+        if (Duration.between(current.time, local).abs().toMinutes() < 60) return copy(current = current.copy(time = local))
+        // Au-delà des prévisions connues (téléphone longtemps hors ligne) : on garde le dernier relevé tel quel
+        val h = hourly.firstOrNull { it.time == local.truncatedTo(ChronoUnit.HOURS) } ?: return this
+        return copy(current = current.copy(
+            time = local, temperature = h.temperature, feelsLike = h.feelsLike, humidity = h.humidity, isDay = h.isDay,
+            precipitation = h.precipitation, code = h.code, windSpeed = h.windSpeed, windGusts = h.windGusts, uvIndex = h.uvIndex,
+        ))
+    }
+}
 
 /** Codes météo de l'OMM (ceux d'Open-Meteo) : libellé, emoji et familles utiles. */
 object WeatherCodes {

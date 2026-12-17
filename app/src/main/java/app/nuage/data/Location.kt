@@ -49,6 +49,9 @@ object Locator {
 
     private val executor = Executors.newSingleThreadExecutor()
 
+    /** Âge d'une position, en millisecondes (horloge qui ne dépend pas des changements d'heure). */
+    fun ageMs(l: Location): Long = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
+
     /** Dernière position connue du téléphone (même ancienne), sans réveiller le GPS. */
     @SuppressLint("MissingPermission")
     fun lastKnown(context: Context): Location? {

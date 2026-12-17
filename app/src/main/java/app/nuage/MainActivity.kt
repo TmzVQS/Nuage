@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) vm.requestPlace(intent?.getStringExtra(EXTRA_PLACE))
+        (application as NuageApp).checkUpdateOnce()
         setContent { NuageTheme { Root() } }
     }
 
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         runCatching { unregisterReceiver(locationSwitch) }
+        vm.onHidden()
         super.onStop()
     }
 

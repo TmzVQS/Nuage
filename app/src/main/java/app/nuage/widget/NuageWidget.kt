@@ -22,6 +22,7 @@ import app.nuage.data.WeatherCodes
 import app.nuage.ui.SkyMood
 import app.nuage.ui.moodOf
 import app.nuage.work.Background
+import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -47,7 +48,7 @@ class NuageWidget : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) {
         val store = (context.applicationContext as NuageApp).store
-        ids.forEach { store.setWidgetPlace(it, null) }
+        ids.forEach { store.setWidgetPlace(it, null); drawn.remove(it) }
     }
 
     companion object {
@@ -73,7 +74,7 @@ class NuageWidget : AppWidgetProvider() {
 
         /** Pour les tests : chaque variante (taille minimale en dp et vue), avec ces prévisions. */
         internal fun allVariants(context: Context, place: Place, f: Forecast): List<Pair<SizeF, RemoteViews>> =
-            SPECS.map { (size, spec) -> size to build(context, spec, place, f, 0) }
+            SPECS.map { (size, spec) -> size to build(context, spec, place, f, 0, Icons(context.resources.displayMetrics.density)) }
 
         private fun pick(w: Float, h: Float): Spec =
             SPECS.filter { (s, _) -> s.width <= w && s.height <= h }
@@ -106,21 +107,59 @@ class NuageWidget : AppWidgetProvider() {
             val app = context.applicationContext as NuageApp
             val manager = AppWidgetManager.getInstance(context)
             ids(context).forEach { id -> runCatching { update(context, manager, app, id) } }
+            scheduleRedraw(context)
+        }
+
+        /** Ce que montre chaque widget (lieu, relevé, heure, ciel) : redessiné seulement si ça change. */
+        private val drawn = java.util.concurrent.ConcurrentHashMap<Int, String>()
+
+        private fun key(place: Place, f: Forecast) =
+            "${place.id}|${f.fetchedAt}|${f.current.time.toLocalDate()} ${f.current.time.hour}|${moodOf(f)}"
+
+        /**
+         * L'heure ou le ciel a changé depuis le dernier dessin : widgets redessinés avec les prévisions déjà connues
+         * (aucune requête). Appelé par le fond d'écran quand il s'affiche et par l'alarme de l'heure suivante.
+         */
+        fun redrawIfStale(context: Context) {
+            val app = context.applicationContext as NuageApp
+            val stale = ids(context).any { id ->
+                val place = placeFor(context, id) ?: return@any false
+                val f = app.repo.loadCached(place)?.at() ?: return@any false
+                drawn[id] != key(place, f)
+            }
+            if (stale) updateAll(context)
+        }
+
+        /**
+         * Prochain changement d'heure. Alarme qui ne réveille jamais le téléphone : endormi, il la reçoit
+         * quand il se réveille de lui-même, donc avant qu'on regarde l'écran.
+         */
+        private fun scheduleRedraw(context: Context) {
+            val am = context.getSystemService(android.app.AlarmManager::class.java) ?: return
+            val pi = PendingIntent.getBroadcast(context, 12, Intent(context, HourReceiver::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            if (ids(context).isEmpty()) { am.cancel(pi); return }
+            val hour = 3_600_000L
+            val next = (System.currentTimeMillis() / hour + 1) * hour + 5_000L
+            runCatching { am.setWindow(android.app.AlarmManager.RTC, next, 10 * 60_000L, pi) }
         }
 
         private fun update(context: Context, manager: AppWidgetManager, app: NuageApp, id: Int) {
             val place = placeFor(context, id) ?: return
-            val f = app.repo.states.value[place.id]?.forecast ?: app.repo.loadCached(place) ?: return
+            val f = app.repo.loadCached(place)?.at() ?: return
+            // Icônes dessinées une fois pour toutes les variantes (Android ne les transmet alors qu'une fois)
+            val icons = Icons(context.resources.displayMetrics.density)
             val views = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // Android 12+ : le lanceur choisit la variante selon la place réelle, y compris en paysage
-                RemoteViews(SPECS.associate { (size, spec) -> size to build(context, spec, place, f, id) })
+                RemoteViews(SPECS.associate { (size, spec) -> size to build(context, spec, place, f, id, icons) })
             } else {
                 val o = manager.getAppWidgetOptions(id)
                 val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).toFloat()
                 val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110).toFloat()
-                build(context, pick(w, h), place, f, id)
+                build(context, pick(w, h), place, f, id, icons)
             }
             manager.updateAppWidget(id, views)
+            drawn[id] = key(place, f)
         }
 
         private val HOUR_IDS = listOf(
@@ -142,15 +181,17 @@ class NuageWidget : AppWidgetProvider() {
             intArrayOf(R.id.widget_d7, R.id.widget_d7_name, R.id.widget_d7_prob, R.id.widget_d7_emoji, R.id.widget_d7_min, R.id.widget_d7_max),
         )
 
-        private fun build(context: Context, spec: Spec, place: Place, f: Forecast, widgetId: Int): RemoteViews {
+        private class Icons(private val density: Float) {
+            private val bitmaps = HashMap<Pair<app.nuage.ui.Glyph, Int>, android.graphics.Bitmap>()
+            operator fun invoke(g: app.nuage.ui.Glyph, dp: Int) =
+                bitmaps.getOrPut(g to dp) { app.nuage.ui.glyphBitmap(g, (dp * density).toInt().coerceAtLeast(8)) }
+        }
+
+        private fun build(context: Context, spec: Spec, place: Place, f: Forecast, widgetId: Int, icon: Icons): RemoteViews {
             val v = RemoteViews(context.packageName, spec.layout)
             val c = f.current
             val today = f.daily.firstOrNull { it.date == c.time.toLocalDate() }
             val rain = Alerts.rainSoon(f)?.let { (t, _) -> context.getString(R.string.widget_rain_at, t.format(HM)).replaceFirstChar { it.uppercase() } }
-            // Icônes dessinées (une image par icône et par taille, partagée entre les cases)
-            val density = context.resources.displayMetrics.density
-            val icons = HashMap<Pair<app.nuage.ui.Glyph, Int>, android.graphics.Bitmap>()
-            fun icon(g: app.nuage.ui.Glyph, dp: Int) = icons.getOrPut(g to dp) { app.nuage.ui.glyphBitmap(g, (dp * density).toInt().coerceAtLeast(8)) }
             val minMax = today?.let { "${Units.temp(it.max)} / ${Units.temp(it.min)}" }
             val label = WeatherCodes.label(c.code)
             v.setInt(R.id.widget_root, "setBackgroundResource", background(moodOf(f)))
@@ -236,5 +277,15 @@ class NuageWidget : AppWidgetProvider() {
         }
 
         private val HM = DateTimeFormatter.ofPattern("HH:mm")
+    }
+}
+
+/** L'heure a changé : widgets redessinés (heures affichées, jour ou nuit, temps de l'heure) sans rien télécharger. */
+class HourReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        (context.applicationContext as NuageApp).scope.launch {
+            try { runCatching { NuageWidget.updateAll(context.applicationContext) } } finally { pending.finish() }
+        }
     }
 }

@@ -7,6 +7,7 @@ import app.nuage.NuageApp
 import app.nuage.data.Locator
 import app.nuage.data.OpenMeteo
 import app.nuage.data.Place
+import app.nuage.data.PlaceWeather
 import app.nuage.widget.NuageWidget
 import app.nuage.work.Background
 import kotlinx.coroutines.FlowPreview
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -35,7 +37,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         here + places
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val states = repo.states
+    /** Prévisions à l'heure qu'il est (l'écran laissé ouvert suit l'heure, comme le widget et le fond d'écran). */
+    val states: StateFlow<Map<String, PlaceWeather>> = combine(repo.states, flow { while (true) { emit(Unit); delay(60_000) } }) { s, _ -> now(s) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(2_000), now(repo.states.value))
+
+    private fun now(s: Map<String, PlaceWeather>) = s.mapValues { (_, w) -> w.copy(forecast = w.forecast?.at()) }
+
     val locating = repo.locating
     val locationProblem = repo.locationProblem
 
@@ -44,9 +51,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val locationDenied: StateFlow<Boolean> = _locationDenied.asStateFlow()
 
     private var refreshJob: Job? = null
+    private var hiddenJob: Job? = null
+
+    /** Appli quittée : une recherche GPS encore en cours s'arrête vite (elle peut durer 90 s à l'intérieur). */
+    fun onHidden() {
+        hiddenJob?.cancel()
+        hiddenJob = viewModelScope.launch { delay(15_000); refreshJob?.cancel() }
+    }
 
     /** À l'ouverture (et au retour dans l'appli) : position puis prévisions de tous les lieux. */
     fun refreshAll(force: Boolean = false) {
+        hiddenJob?.cancel()
         if (refreshJob?.isActive == true && !force) return
         refreshJob?.cancel() // une seule mise à jour générale à la fois
         refreshJob = viewModelScope.launch {

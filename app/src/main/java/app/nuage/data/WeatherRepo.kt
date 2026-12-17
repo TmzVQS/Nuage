@@ -112,13 +112,16 @@ class WeatherRepo(private val context: Context, private val store: Store) {
     /** Pourquoi « Ma position » n'a pas pu être obtenue (null = tout va bien). */
     val locationProblem: StateFlow<LocationProblem?> = _locationProblem.asStateFlow()
 
+    /** Dernier essai de GPS en arrière-plan : à l'intérieur il échoue, on n'insiste pas tous les quarts d'heure. */
+    private var lastBackgroundGps = 0L
+
     /**
      * « Ma position » en deux temps, pour ne pas faire attendre :
      * 1. la dernière position connue du téléphone (même ancienne) : météo affichée tout de suite ;
      * 2. une nouvelle position (GPS, parfois plus d'une minute sur GrapheneOS sans position réseau),
      *    qui ne relance les prévisions que si l'on a bougé de plus de 2 km.
      */
-    suspend fun locate(force: Boolean = false): Place? = locateLock.withLock {
+    suspend fun locate(force: Boolean = false, background: Boolean = false): Place? = locateLock.withLock {
         _locating.value = true
         try {
             if (!Locator.hasPermission(context)) { _locationProblem.value = LocationProblem.NO_PERMISSION; return@withLock store.current.value }
@@ -133,7 +136,12 @@ class WeatherRepo(private val context: Context, private val store: Store) {
             }
             if (store.current.value != null) refresh(store.current.value!!, force)
             // 2. Puis une position fraîche
-            val fresh = Locator.freshLocation(context)
+            // Position déjà récente (une autre appli, ou nous il y a peu) : pas de GPS pour rien
+            val recent = Locator.lastKnown(context)?.takeIf { !force && Locator.ageMs(it) < if (background) BG_POSITION_MS else POSITION_MS }
+            val now = System.currentTimeMillis()
+            val skip = recent == null && background && now - lastBackgroundGps < BG_POSITION_MS
+            if (recent == null && background && !skip) lastBackgroundGps = now
+            val fresh = if (skip) null else recent ?: Locator.freshLocation(context, gpsTimeoutMs = if (background) 30_000 else 90_000)
             if (fresh != null) {
                 usePosition(fresh.latitude, fresh.longitude, force)
             } else if (store.current.value == null) {
@@ -165,6 +173,9 @@ class WeatherRepo(private val context: Context, private val store: Store) {
     companion object {
         /** Prévisions de moins d'un quart d'heure : pas besoin de redemander. */
         const val FRESH_MS = 15L * 60 * 1000
+        /** Position assez récente pour ne pas rallumer le GPS : appli ouverte, puis tâche de fond. */
+        const val POSITION_MS = 10L * 60 * 1000
+        const val BG_POSITION_MS = 60L * 60 * 1000
 
         fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
             val r = 6371.0

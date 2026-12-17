@@ -1,27 +1,24 @@
 package app.nuage.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import app.nuage.data.Forecast
 import app.nuage.data.WeatherCodes
+import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import kotlin.math.PI
 import kotlin.math.abs
@@ -72,18 +69,28 @@ fun skyGradient(m: SkyMood): List<Color> {
 fun SkyBackground(mood: SkyMood, modifier: Modifier = Modifier, animated: Boolean = true) {
     val colors = skyGradient(mood)
     // Ciel figé (cartes de la liste des villes) : aucune animation, aucun calcul en continu
-    val t = if (!animated) 0.35f else {
-        val v by rememberInfiniteTransition(label = "sky").animateFloat(
-            initialValue = 0f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart), label = "t",
-        )
-        v
+    val t = remember { mutableFloatStateOf(0.35f) }
+    if (animated) LaunchedEffect(mood) {
+        // Le rythme suit le temps qu'il fait : fluide pour la pluie et la neige, plus lent pour des nuages
+        // qui dérivent (l'œil ne voit pas la différence, le téléphone chauffe bien moins)
+        val step = 1000L / skyFps(mood.kind)
+        while (true) {
+            t.floatValue = withFrameMillis { (it % 60_000L) / 60_000f }
+            delay((step - 8).coerceAtLeast(1))
+        }
     }
     // Positions des particules tirées une seule fois
     val seeds = remember { List(90) { Triple(Random.nextFloat(), Random.nextFloat(), Random.nextFloat()) } }
     Box(modifier.fillMaxSize().background(Brush.verticalGradient(colors))) {
-        Canvas(Modifier.fillMaxSize()) { skyLayers(mood, seeds, t) }
+        Canvas(Modifier.fillMaxSize()) { skyLayers(mood, seeds, t.floatValue) }
     }
+}
+
+/** Images par seconde utiles pour ce temps (ciel de l'appli). */
+private fun skyFps(k: WeatherCodes.Kind): Int = when (k) {
+    WeatherCodes.Kind.RAIN, WeatherCodes.Kind.SHOWERS, WeatherCodes.Kind.FREEZING, WeatherCodes.Kind.STORM,
+    WeatherCodes.Kind.DRIZZLE, WeatherCodes.Kind.SNOW -> 30
+    else -> 15
 }
 
 /**
@@ -143,14 +150,20 @@ private fun DrawScope.sunGlow(t: Float) {
         radius = size.width * 0.55f * pulse, center = c)
 }
 
+/** Nappe floue aplatie : le dégradé est écrasé avec elle, donc il s'efface bien jusqu'au bord (pas d'ovale visible). */
+private fun DrawScope.blur(center: Offset, radius: Float, ratio: Float, tint: Color, alpha: Float) =
+    scale(1f, ratio, pivot = center) {
+        drawCircle(Brush.radialGradient(0f to tint.copy(alpha = alpha), 0.5f to tint.copy(alpha = alpha * 0.45f), 1f to tint.copy(alpha = 0f),
+            center = center, radius = radius), radius = radius, center = center)
+    }
+
 private fun DrawScope.clouds(t: Float, alpha: Float, tint: Color) {
     // Quelques nappes floues qui traversent lentement l'écran, à des vitesses différentes
     listOf(Triple(0.10f, 0.35f, 1f), Triple(0.22f, 0.55f, 0.6f), Triple(0.05f, 0.75f, 0.8f), Triple(0.30f, 0.15f, 0.45f)).forEach { (y, w, speed) ->
         val width = size.width * (0.9f + w)
         val x = ((t * speed * 2f + w) % 1f) * (size.width + width) - width
         val center = Offset(x + width / 2, size.height * y)
-        drawOval(Brush.radialGradient(listOf(tint.copy(alpha = alpha), tint.copy(alpha = 0f)), center = center, radius = width / 2),
-            topLeft = Offset(x, center.y - width * 0.18f), size = Size(width, width * 0.36f))
+        blur(center, width / 2, 0.36f, tint, alpha)
     }
 }
 
@@ -189,8 +202,7 @@ private fun DrawScope.mist(t: Float) {
         val x = (((t * speed * 3f) + i * 0.27f) % 1f + 1f) % 1f * (size.width + w) - w
         val cy = size.height * y
         val h = size.height * 0.16f
-        drawOval(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0f)),
-            center = Offset(x + w / 2, cy), radius = w / 2), topLeft = Offset(x, cy - h / 2), size = Size(w, h))
+        blur(Offset(x + w / 2, cy), w / 2, h / w, Color.White, 0.22f)
     }
 }
 

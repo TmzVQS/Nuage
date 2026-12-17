@@ -59,7 +59,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val store = app.store
         // Position en arrière-plan : seulement si l'utilisateur l'a choisi et autorisé
         if (store.useLocation.value && store.backgroundLocation.value && Locator.hasBackgroundPermission(applicationContext)) {
-            runCatching { app.repo.locate() }
+            runCatching { app.repo.locate(background = true) }
         }
         val primary = Background.primaryPlace(app)
         val places = (NuageWidget.places(applicationContext) + listOfNotNull(primary)).distinctBy { it.id }
@@ -137,7 +137,7 @@ object Background {
     fun notifyAlerts(context: Context, place: Place) {
         val app = context.applicationContext as NuageApp
         val state = app.repo.states.value[place.id] ?: return
-        val f = state.forecast ?: return
+        val f = state.forecast?.at() ?: return
         if (!canNotify(context)) return
         val notified = app.store.notifiedAlerts().toMutableSet()
         val open = openIntent(context, place)
@@ -251,7 +251,7 @@ object Background {
         if (!app.store.morning.value || !canNotify(context)) return
         val place = primaryPlace(app) ?: return
         withTimeoutOrNull(8_000) { runCatching { app.repo.refresh(place, force = true) } }
-        val f: Forecast = app.repo.states.value[place.id]?.forecast ?: app.repo.loadCached(place) ?: return
+        val f: Forecast = app.repo.loadCached(place)?.at() ?: return
         // Des prévisions de plus de 18 h ne disent plus grand-chose d'aujourd'hui
         if (System.currentTimeMillis() - f.fetchedAt > 18 * 3600_000L) return
         val today = f.daily.firstOrNull { it.date == f.current.time.toLocalDate() } ?: f.daily.firstOrNull() ?: return
