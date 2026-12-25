@@ -36,7 +36,8 @@
 | 🖼️ **Fond d'écran animé** | Au choix : **le temps qu'il fait** là où tu es (soleil qui suit sa course, pluie selon son intensité, neige, brume, orage, lune dans sa vraie phase la nuit), **la Terre** éclairée comme en ce moment (lumières des villes côté nuit, ta position en vert, vue rapprochée sur l'écran verrouillé qui s'éloigne au déverrouillage) ou **la Lune** dans sa phase du jour. Il réutilise les prévisions et la position de Nuage : aucune requête en plus, rien n'est dessiné quand il est caché, le ciel s'anime 5 secondes puis se fige (ou en continu, ou fixe), figé en économie de batterie. Images de la Terre et de la Lune : NASA (domaine public). |
 | 🧩 **Widgets** | Avec le ciel du moment en fond, ils s'adaptent à toutes les tailles (du 1×1 au grand, avec les heures et jusqu'à 8 jours). **Un lieu par widget** : Ma position, ou la ville de ton choix (appui long › Configurer). |
 | 🎯 **Icônes dessinées** | Un vrai jeu d'icônes météo en couleur, le même dans l'appli, les widgets et les notifications, et la Lune dessinée dans sa phase réelle. |
-| ⚙️ **Réglages rangés** | Par thème : position et actualisation, unités, notifications, fond d'écran, widgets, mises à jour, à propos. |
+| ⚙️ **Réglages rangés** | Par thème : position et actualisation, notifications, unités, apparence, fond d'écran, widgets, mises à jour, à propos. |
+| 🌗 **Clair ou sombre** | Comme le téléphone, ou toujours clair, ou toujours sombre (Réglages › Apparence). La page météo garde les couleurs de son ciel. |
 | 📏 **Unités** | °C ou °F ; km/h, m/s, mph ou nœuds ; mm ou pouces ; hPa, mmHg ou inHg ; km ou miles. |
 | 🔄 **Mises à jour intégrées** | Nuage prévient quand une nouvelle version sort et l'installe ; si tu fermes la demande d'Android sans le vouloir, « Installer » revient aussitôt. |
 
@@ -67,7 +68,7 @@ Les vigilances couvrent la France département par département. Pour les autres
 
 ## 📥 Installer
 
-Télécharge `Nuage-x.y.z.apk` dans la [dernière version](../../releases/latest) et ouvre-le sur le téléphone. Ensuite, Nuage se met à jour tout seul (Réglages › Mises à jour de Nuage).
+Télécharge `Nuage-x.y.z.apk` dans la [dernière version](../../releases/latest) et ouvre-le sur le téléphone. Ensuite, Nuage se met à jour tout seul (Réglages › Mises à jour).
 
 ## 🛠️ Compiler
 

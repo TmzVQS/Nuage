@@ -16,24 +16,26 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Grass
-import androidx.compose.material.icons.rounded.Masks
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Grass
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Umbrella
 import androidx.compose.material.icons.rounded.Visibility
@@ -44,12 +46,14 @@ import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,31 +69,37 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.nuage.data.AirQuality
 import app.nuage.data.Alerts
 import app.nuage.data.DayWeather
 import app.nuage.data.Forecast
 import app.nuage.data.HourWeather
 import app.nuage.data.LocationProblem
+import app.nuage.data.Moon
 import app.nuage.data.Place
 import app.nuage.data.PlaceWeather
-import app.nuage.data.WeatherAlert
-import app.nuage.data.WeatherCodes
-import app.nuage.data.windDirectionLabel
-import app.nuage.data.AirQuality
-import app.nuage.data.Moon
 import app.nuage.data.Pollen
 import app.nuage.data.Texts
 import app.nuage.data.Units
 import app.nuage.data.Vigilance
+import app.nuage.data.WeatherAlert
+import app.nuage.data.WeatherCodes
+import app.nuage.data.windDirectionLabel
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -101,10 +111,23 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val White = Color.White
-private val Dim = Color.White.copy(alpha = 0.68f)
+private val Dim = Color.White.copy(alpha = 0.80f)
 private val Faint = Color.White.copy(alpha = 0.18f)
-private val Glass = Color(0x2E0A1A2E)
-private val Blue = Color(0xFF8FD0FF)
+private val Blue = Color(0xFFBFE3FF)
+private val CardShape = RoundedCornerShape(22.dp)
+/** Voile des cartes, accordé au ciel de la page (voir [skyVeil]). */
+private val LocalVeil = compositionLocalOf { Color(0x330A1A2E) }
+/** Ombre légère des textes posés directement sur le ciel. */
+private val OnSky = Shadow(Color(0x59081222), Offset(0f, 1f), 10f)
+
+/** Bouton posé sur un ciel : capsule blanche translucide. */
+@Composable
+fun SkyButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = .22f)).clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = Color.White, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    }
+}
 private val hm = DateTimeFormatter.ofPattern("HH:mm")
 
 /** Couleur d'une température, du froid (violet, bleu) au chaud (orange, rouge). */
@@ -142,9 +165,12 @@ fun WeatherPage(
     val collapse by remember {
         derivedStateOf { if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / 420f).coerceIn(0f, 1f) }
     }
-    Box(Modifier.fillMaxSize()) {
+    val mood = moodOf(f)
+    val veil = remember(mood) { skyVeil(mood) }
+    CompositionLocalProvider(LocalVeil provides veil, LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = TextUnit.Unspecified)) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         PullToRefreshBox(
-            isRefreshing = refreshing, onRefresh = onRefresh, state = pullState, modifier = Modifier.fillMaxSize(),
+            isRefreshing = refreshing, onRefresh = onRefresh, state = pullState, modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
             indicator = {
                 PullToRefreshDefaults.Indicator(state = pullState, isRefreshing = refreshing,
                     modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 70.dp))
@@ -159,7 +185,7 @@ fun WeatherPage(
                             when {
                                 weather?.error != null -> {
                                     Text(weather.error, color = White, fontSize = 16.sp, textAlign = TextAlign.Center)
-                                    TextButton(onClick = onRefresh) { Text("Réessayer", color = White, fontWeight = FontWeight.SemiBold) }
+                                    Spacer(Modifier.height(14.dp)); SkyButton("Réessayer", onRefresh)
                                 }
                                 problem == null -> {
                                     CircularProgressIndicator(color = White, strokeWidth = 2.dp)
@@ -193,10 +219,11 @@ fun WeatherPage(
                 .background(Brush.verticalGradient(0f to top, 0.78f to top, 1f to top.copy(alpha = 0f)))
                 .statusBarsPadding().padding(top = 8.dp, bottom = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(place.name, color = White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${Units.temp(f.current.temperature)}  |  ${WeatherCodes.label(f.current.code)}", color = Dim, fontSize = 15.sp)
+                Text(place.name, color = White, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${Units.temp(f.current.temperature)} · ${WeatherCodes.label(f.current.code)}", color = Dim, fontSize = 15.sp, lineHeight = 20.sp)
             }
         }
+    }
     }
 }
 
@@ -207,21 +234,24 @@ private fun BigHeader(place: Place, f: Forecast?, collapse: Float) {
         Modifier.fillMaxWidth().statusBarsPadding().padding(top = 36.dp, bottom = 28.dp).alpha(1f - collapse),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (place.isCurrent && place.name != Place.CURRENT_LABEL) Text("MA POSITION", color = Dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
-        Text(place.name, color = White, fontSize = 34.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
+        val sky = LocalTextStyle.current.copy(shadow = OnSky, textAlign = TextAlign.Center)
+        if (place.isCurrent && place.name != Place.CURRENT_LABEL) Text("MA POSITION", color = White, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, style = sky)
+        Text(place.name, color = White, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = sky, modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
         if (f == null) return@Column
-        Text(Units.temp(f.current.temperature), color = White, fontSize = 102.sp, fontWeight = FontWeight.Thin, modifier = Modifier.offset(x = 12.dp))
-        Text(WeatherCodes.label(f.current.code), color = Dim, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-        if (today != null) Text("Max. ${Units.temp(today.max)}  Min. ${Units.temp(today.min)}", color = White, fontSize = 19.sp,
-            fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp))
+        Text(Units.temp(f.current.temperature), color = White, fontSize = 104.sp, lineHeight = 112.sp, letterSpacing = (-4).sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, softWrap = false, style = sky, modifier = Modifier.offset(x = 12.dp))
+        Text(WeatherCodes.label(f.current.code), color = White, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, style = sky)
+        if (today != null) Text("Max. ${Units.temp(today.max)}  Min. ${Units.temp(today.min)}", color = White, fontSize = 18.sp, lineHeight = 24.sp,
+            fontWeight = FontWeight.Medium, style = sky, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
 @Composable
-private fun GlassCard(title: String?, icon: ImageVector?, content: @Composable () -> Unit) {
+private fun GlassCard(title: String?, icon: ImageVector?, edge: Color? = null, content: @Composable () -> Unit) {
     Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Glass)
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp)).padding(14.dp),
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(CardShape).background(LocalVeil.current)
+            .then(if (edge != null) Modifier.border(2.dp, edge, CardShape) else Modifier).padding(16.dp),
     ) {
         if (title != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -245,7 +275,7 @@ private fun ProblemCard(problem: LocationProblem, hasWeather: Boolean, onFix: (L
     }
     GlassCard(if (hasWeather) "Dernière position connue" else "Position", Icons.Rounded.Warning) {
         Text(text, color = White, fontSize = 15.sp)
-        TextButton(onClick = { onFix(problem) }) { Text(action, color = Blue, fontWeight = FontWeight.SemiBold) }
+        SkyButton(action, { onFix(problem) }, Modifier.padding(top = 12.dp))
     }
 }
 
@@ -439,8 +469,8 @@ private fun TileGrid(f: Forecast, air: AirQuality?) {
 @Composable
 private fun Tile(title: String, icon: ImageVector, modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
-        modifier.padding(6.dp).aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(Glass)
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp)).padding(12.dp),
+        modifier.padding(6.dp).aspectRatio(if (LocalDensity.current.fontScale > 1.1f) .76f else 1f) // gros texte : tuile plus haute, rien n'est coupé
+            .clip(CardShape).background(LocalVeil.current).padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = Dim, modifier = Modifier.size(14.dp))
@@ -685,20 +715,23 @@ private fun PollenTile(air: AirQuality?, modifier: Modifier) {
 /** Vigilances officielles (Météo-France et services européens, via MeteoAlarm). Toucher pour lire les conseils. */
 @Composable
 private fun VigilanceCard(list: List<Vigilance>) {
-    GlassCard("Vigilances officielles", Icons.Rounded.Warning) {
+    GlassCard("Vigilances officielles", Icons.Rounded.Warning, edge = vigilanceColor(list.maxOf { it.level })) {
         list.forEachIndexed { i, v ->
             var open by remember(v.key) { androidx.compose.runtime.mutableStateOf(false) }
             if (i > 0) Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(0.5.dp).background(Faint))
-            Column(Modifier.fillMaxWidth().clickable { open = !open }) {
+            Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Réduire" else "Tout lire") { open = !open }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Pastille de couleur du niveau, puis le phénomène
-                    Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(vigilanceColor(v.level)))
-                    Spacer(Modifier.width(8.dp))
-                    GlyphIcon(Glyph.vigilance(v), 22.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(v.title, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    GlyphIcon(Glyph.vigilance(v), 34.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        // Le niveau en toutes lettres sur sa couleur, puis le phénomène
+                        Text(when (v.level) { 4 -> "Rouge"; 3 -> "Orange"; else -> "Jaune" }, color = Color.Black, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(vigilanceColor(v.level)).padding(horizontal = 10.dp, vertical = 2.dp))
+                        Text(v.title, color = White, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
-                Text(app.nuage.work.Background.period(v) + " · " + v.area, color = Dim, fontSize = 14.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(app.nuage.work.Background.period(v) + " · " + v.area, color = Dim, fontSize = 14.sp, lineHeight = 19.sp)
                 val text = listOf(v.description, v.instruction).filter { it.isNotBlank() }.joinToString("\n\n")
                 if (text.isNotBlank()) Text(text, color = White, fontSize = 14.sp, maxLines = if (open) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
@@ -711,14 +744,14 @@ private fun VigilanceCard(list: List<Vigilance>) {
 
 @Composable
 private fun RadarCard(onOpen: () -> Unit) {
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Glass)
-        .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp)).clickable(onClick = onOpen).padding(14.dp),
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(CardShape).background(LocalVeil.current)
+        .clickable(role = Role.Button, onClick = onOpen).padding(start = 16.dp, end = 12.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Map, null, tint = White, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(10.dp))
+        IconBadge(Icons.Rounded.Map, Color(0xFF1A64B0))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text("Radar de pluie", color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("La pluie des 2 dernières heures, sur la carte", color = Dim, fontSize = 13.sp)
+            Text("Radar de pluie", color = White, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text("La pluie des 2 dernières heures, sur la carte", color = Dim, fontSize = 13.sp, lineHeight = 17.sp)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Dim)
     }

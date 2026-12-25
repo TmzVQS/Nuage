@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -13,27 +14,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -58,21 +61,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nuage.data.Place
 import app.nuage.net.Http
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import okhttp3.Request
-import org.json.JSONObject
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -83,6 +83,14 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.tan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import org.json.JSONObject
 
 /** Une image du radar (RainViewer) : heure et chemin de ses tuiles. */
 private data class Frame(val time: Long, val path: String)
@@ -132,9 +140,10 @@ private const val MAX_ZOOM = 10.0
 /** RainViewer ne fournit plus ses tuiles gratuites au-delà du niveau 7 : on agrandit celles-ci. */
 private const val RADAR_MAX_LEVEL = 7
 
-/** Radar de pluie : carte OpenStreetMap assombrie, pluie des 2 dernières heures (RainViewer), animée. */
+/** Radar de pluie : carte OpenStreetMap adoucie (assombrie en mode sombre), pluie des 2 dernières heures (RainViewer), animée. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RadarScreen(place: Place, onBack: () -> Unit) {
+fun RadarScreen(place: Place) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
@@ -241,15 +250,19 @@ fun RadarScreen(place: Place, onBack: () -> Unit) {
         }
     }
 
-    // Fond assombri et désaturé : la pluie ressort mieux, et c'est raccord avec l'appli
-    val dim = remember {
+    // Fond désaturé (et assombri en mode sombre) : la pluie ressort mieux
+    val c = MaterialTheme.colorScheme
+    val dark = isDark()
+    val soft = remember(dark) {
         ColorFilter.colorMatrix(ColorMatrix().apply {
-            setToSaturation(0.25f)
-            timesAssign(ColorMatrix(floatArrayOf(0.42f, 0f, 0f, 0f, 0f, 0f, 0.46f, 0f, 0f, 0f, 0f, 0f, 0.56f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+            setToSaturation(if (dark) 0.25f else 0.10f)
+            if (dark) timesAssign(ColorMatrix(floatArrayOf(0.42f, 0f, 0f, 0f, 0f, 0f, 0.46f, 0f, 0f, 0f, 0f, 0f, 0.56f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
         })
     }
+    val low = LocalBottomPad.current
+    val card = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth()
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0B1018))) {
+    Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF0B1018) else Color(0xFFE4E4E8))) {
         Canvas(Modifier.fillMaxSize().onSizeChanged { viewport = it }
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, pan, zoomChange, _ ->
@@ -271,7 +284,7 @@ fun RadarScreen(place: Place, onBack: () -> Unit) {
             base.forEach { (t, off, s) ->
                 bitmaps[osmUrl(level, t.first, t.second)]?.let {
                     drawImage(it, IntOffset.Zero, IntSize(it.width, it.height), IntOffset(off.x.roundToInt(), off.y.roundToInt()),
-                        IntSize(s.roundToInt() + 1, s.roundToInt() + 1), colorFilter = dim, filterQuality = FilterQuality.Medium)
+                        IntSize(s.roundToInt() + 1, s.roundToInt() + 1), colorFilter = soft, filterQuality = FilterQuality.Medium)
                 }
             }
             val frame = frames.getOrNull(index)
@@ -294,68 +307,75 @@ fun RadarScreen(place: Place, onBack: () -> Unit) {
             drawCircle(Color(0xFF3D86DA), 6.dp.toPx(), p)
         }
 
-        // En-tête
-        Row(Modifier.fillMaxWidth().background(Color(0xCC0B1018)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", tint = Color.White) }
-            Column(Modifier.weight(1f)) {
-                Text("Radar de pluie", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text(place.name, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-            }
+        // Le lieu regardé
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 16.dp, end = 16.dp).glass(null, RoundedCornerShape(24.dp))
+            .padding(horizontal = 20.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Radar de pluie", lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            Text(place.name, color = c.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 
         // Zoom et recentrage
-        Column(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MapButton(Icons.Rounded.Add, "Zoomer") { zoom = (floor(zoom) + 1).coerceIn(MIN_ZOOM, MAX_ZOOM) }
             MapButton(Icons.Rounded.Remove, "Dézoomer") { zoom = (kotlin.math.ceil(zoom) - 1).coerceIn(MIN_ZOOM, MAX_ZOOM) }
             MapButton(Icons.Rounded.MyLocation, "Recentrer") { cx = mercX(place.lon); cy = mercY(place.lat); zoom = 7.0 }
         }
 
         // Frise : lecture, heure de l'image, sources
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xE60B1018)).navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(card.align(Alignment.BottomCenter).padding(bottom = low - 14.dp).glass(null, RoundedCornerShape(26.dp)).padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)) {
             when {
                 error != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(error!!, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { attempt++ }) { Text("Réessayer", color = Color(0xFF8FD0FF)) }
+                    Text(error!!, fontSize = 15.sp, lineHeight = 20.sp, modifier = Modifier.weight(1f).padding(start = 6.dp, end = 10.dp))
+                    TextButton(onClick = { attempt++ }) { Text("Réessayer") }
                 }
-                frames.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                    Text("  Chargement du radar…", color = Color.White, fontSize = 14.sp)
+                frames.isEmpty() -> Row(Modifier.heightIn(min = 48.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = c.primary, strokeWidth = 2.dp)
+                    Text("Chargement du radar…", fontSize = 15.sp, modifier = Modifier.padding(start = 12.dp))
                 }
                 else -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { playing = !playing }) {
-                        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Lecture", tint = Color.White)
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(c.primary).clickable(role = Role.Button) { playing = !playing }, contentAlignment = Alignment.Center) {
+                        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Lecture", Modifier.size(28.dp), tint = c.onPrimary)
                     }
                     val f = frames[index.coerceIn(0, frames.lastIndex)]
                     val t = Instant.ofEpochSecond(f.time).atZone(ZoneId.systemDefault())
                     val ago = ((System.currentTimeMillis() / 1000 - f.time) / 60).toInt()
-                    Column(Modifier.width(92.dp)) {
-                        Text(t.format(DateTimeFormatter.ofPattern("HH:mm")), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        Text(when { ago < 0 -> "prévision"; index == frames.lastIndex -> "dernière image"; else -> "il y a $ago min" }, color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+                    Column(Modifier.padding(start = 12.dp, end = 8.dp).width(88.dp)) {
+                        Text(t.format(DateTimeFormatter.ofPattern("HH:mm")), fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+                        Text(when { ago < 0 -> "prévision"; index == frames.lastIndex -> "dernière image"; else -> "il y a $ago min" }, color = c.onSurfaceVariant, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1)
                     }
-                    Slider(value = index.toFloat(), onValueChange = { playing = false; index = it.roundToInt().coerceIn(0, frames.lastIndex) },
-                        valueRange = 0f..frames.lastIndex.toFloat(), steps = (frames.size - 2).coerceAtLeast(0), modifier = Modifier.weight(1f),
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF8FD0FF),
-                            inactiveTrackColor = Color.White.copy(alpha = 0.2f), activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
+                    val slider = remember(frames.size) {
+                        SliderState(index.toFloat(), steps = (frames.size - 2).coerceAtLeast(0), trackRange = 0f..frames.lastIndex.coerceAtLeast(1).toFloat())
+                    }
+                    LaunchedEffect(slider, index) { slider.value = index.toFloat() }
+                    Slider(slider, onValueChange = { playing = false; index = it.roundToInt().coerceIn(0, frames.lastIndex) },
+                        modifier = Modifier.weight(1f).semantics { contentDescription = "Heure de l'image" },
+                        thumb = { Box(Modifier.size(24.dp).shadow(4.dp, CircleShape).background(Color.White, CircleShape)) },
+                        track = {
+                            val at = if (frames.size > 1) index.toFloat() / frames.lastIndex else 1f
+                            Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(c.surfaceContainerHighest)) {
+                                Box(Modifier.fillMaxWidth(at.coerceIn(0f, 1f)).height(5.dp).background(c.primary))
+                            }
+                        })
                 }
             }
             // Légende (couleurs du radar : beige = bruine, bleus = pluie, jaune puis rouge = très forte pluie, grêle)
-            Row(Modifier.padding(start = 4.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Faible", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
-                Box(Modifier.padding(horizontal = 8.dp).weight(1f).size(height = 6.dp, width = 0.dp).clip(RoundedCornerShape(3.dp))
+            Row(Modifier.padding(start = 4.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Faible", color = c.onSurfaceVariant, fontSize = 12.sp, lineHeight = 15.sp)
+                Box(Modifier.padding(horizontal = 8.dp).weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp))
                     .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFE8D9A8), Color(0xFF88DDEE),
                         Color(0xFF1BAEE2), Color(0xFF00639A), Color(0xFFFFE600), Color(0xFFFF3B30)))))
-                Text("Très forte", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+                Text("Très forte", color = c.onSurfaceVariant, fontSize = 12.sp, lineHeight = 15.sp)
             }
             Text("Carte © contributeurs OpenStreetMap · radar RainViewer",
-                color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
+                color = c.onSurfaceVariant, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(start = 4.dp, top = 5.dp))
         }
     }
 }
 
+/** Bouton rond flottant sur la carte. */
 @Composable
 private fun MapButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xCC1A2434)), contentAlignment = Alignment.Center) {
-        IconButton(onClick = onClick) { Icon(icon, label, tint = Color.White) }
+    Box(Modifier.size(48.dp).glass(null, CircleShape).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(24.dp))
     }
 }

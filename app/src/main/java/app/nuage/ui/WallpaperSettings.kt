@@ -16,8 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,14 +43,13 @@ import app.nuage.wallpaper.SpaceScene
 import app.nuage.wallpaper.WeatherScene
 import app.nuage.wallpaper.weatherNow
 import app.nuage.work.Background
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Instant
 
 /** Réglages du fond d'écran : ce qu'il montre, aperçu, et bouton pour l'appliquer. */
 @Composable
-fun WallpaperSection(store: Store, title: String = "Fond d'écran") {
-    val c = Nuage.colors
+fun WallpaperSection(store: Store) {
     val context = LocalContext.current
     val app = context.applicationContext as NuageApp
     val mode by store.wallpaperMode.collectAsStateWithLifecycle()
@@ -59,7 +57,7 @@ fun WallpaperSection(store: Store, title: String = "Fond d'écran") {
     var active by remember { mutableStateOf(NuageWallpaperService.isActive(context)) }
     LifecycleResumeEffect(Unit) { active = NuageWallpaperService.isActive(context); onPauseOrDispose { } }
 
-    Section(title,
+    Section("",
         "Le temps qu'il fait là où tu es, la Terre éclairée comme en ce moment (lumières des villes côté nuit, ta position " +
             "en vert) ou la Lune dans sa phase du jour. Il utilise les prévisions et la position que Nuage a déjà : aucune " +
             "requête ni recherche de position en plus, et rien n'est dessiné quand il est caché (appli ouverte, écran éteint). " +
@@ -68,7 +66,7 @@ fun WallpaperSection(store: Store, title: String = "Fond d'écran") {
             "déplacements, active « Position en arrière-plan ». Images de la Terre et de la Lune : NASA.") {
         ChoiceRow("Afficher", listOf(Store.WallpaperMode.WEATHER to "Météo", Store.WallpaperMode.EARTH to "Terre",
             Store.WallpaperMode.MOON to "Lune"), mode) { store.setWallpaperMode(it) }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
             if (mode == Store.WallpaperMode.WEATHER) {
                 Preview("Maintenant") { WeatherPreview(app) }
             } else {
@@ -78,13 +76,12 @@ fun WallpaperSection(store: Store, title: String = "Fond d'écran") {
         }
         if (mode == Store.WallpaperMode.WEATHER) {
             ChoiceRow("Animation", listOf(Store.WallpaperMotion.BRIEF to "5 s", Store.WallpaperMotion.ALWAYS to "Continue",
-                Store.WallpaperMotion.STILL to "Fixe"), motion) { store.setWallpaperMotion(it) }
-            Text(when (motion) {
+                Store.WallpaperMotion.STILL to "Fixe"), motion, note = when (motion) {
                 Store.WallpaperMotion.BRIEF -> "Le ciel s'anime 5 secondes quand tu allumes l'écran, déverrouilles ou reviens à l'accueil, " +
                     "puis se fige : presque rien en batterie."
                 Store.WallpaperMotion.ALWAYS -> "Pluie, neige et nuages bougent tant que le fond est visible."
                 Store.WallpaperMotion.STILL -> "Image fixe, mise à jour chaque minute : le plus économe."
-            }, color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
+            }) { store.setWallpaperMotion(it) }
         }
         Button(
             onClick = {
@@ -93,7 +90,6 @@ fun WallpaperSection(store: Store, title: String = "Fond d'écran") {
                 runCatching { context.startActivity(intent) }
                     .recoverCatching { context.startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)) }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         ) { Text(if (active) "Fond d'écran actif · Modifier" else "Utiliser comme fond d'écran") }
     }
@@ -101,10 +97,10 @@ fun WallpaperSection(store: Store, title: String = "Fond d'écran") {
 
 @Composable
 private fun Preview(label: String, content: @Composable () -> Unit) {
-    val c = Nuage.colors
+    val c = MaterialTheme.colorScheme
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.width(130.dp).aspectRatio(9f / 19.5f).clip(RoundedCornerShape(16.dp)).background(androidx.compose.ui.graphics.Color.Black)) { content() }
-        Text(label, color = c.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        Box(Modifier.width(130.dp).aspectRatio(9f / 19.5f).clip(RoundedCornerShape(20.dp)).background(androidx.compose.ui.graphics.Color.Black)) { content() }
+        Text(label, color = c.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
@@ -59,6 +61,18 @@ fun skyGradient(m: SkyMood): List<Color> {
         k == WeatherCodes.Kind.PARTLY -> listOf(Color(0xFF2E6CB5), Color(0xFF4F8FD3), Color(0xFF80B4E6))
         else -> listOf(Color(0xFF1F63C2), Color(0xFF3D86DA), Color(0xFF6FAFEC))
     }
+}
+
+/**
+ * Voile sombre des cartes posées sur ce ciel : juste assez épais pour qu'un texte blanc reste net même sur la partie
+ * la plus claire (neige, plein soleil), presque transparent la nuit.
+ */
+fun skyVeil(m: SkyMood): Color {
+    val tint = Color(0xFF0A1A2E)
+    val lightest = skyGradient(m).maxBy { it.luminance() }
+    var a = 0.20f
+    while (a < 0.70f && lerp(lightest, tint, a).luminance() > 0.135f) a += 0.02f
+    return tint.copy(alpha = a)
 }
 
 /**

@@ -16,55 +16,45 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.NearMe
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.nuage.data.LocationProblem
-import app.nuage.ui.DayDetailSheet
-import app.nuage.ui.MainViewModel
-import app.nuage.ui.RadarScreen
-import app.nuage.ui.NuageTheme
-import app.nuage.ui.PlacesScreen
-import app.nuage.ui.SettingsScreen
-import app.nuage.ui.SkyBackground
-import app.nuage.ui.WeatherPage
-import app.nuage.ui.moodOf
+import app.nuage.data.Place
+import app.nuage.data.PlaceWeather
+import app.nuage.ui.*
 
 class MainActivity : ComponentActivity() {
 
@@ -121,18 +111,17 @@ class MainActivity : ComponentActivity() {
         vm.updater.onAppHidden()
     }
 
-    private enum class Screen { WEATHER, PLACES, SETTINGS, RADAR }
-
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun Root() {
-        var screen by rememberSaveable { mutableStateOf(Screen.WEATHER) }
+        var tab by rememberSaveable { mutableStateOf(Tab.WEATHER) }
+        var settingsPage by rememberSaveable { mutableStateOf<String?>(null) } // sous-menu des réglages ouvert
         var targetPage by rememberSaveable { mutableIntStateOf(-1) }
         val pages by vm.pages.collectAsStateWithLifecycle()
         val states by vm.states.collectAsStateWithLifecycle()
         val locating by vm.locating.collectAsStateWithLifecycle()
         val problem by vm.locationProblem.collectAsStateWithLifecycle()
         val openPlace by vm.openPlace.collectAsStateWithLifecycle()
-        var radarPlace by rememberSaveable { mutableStateOf<String?>(null) }
         var dayDetail by rememberSaveable { mutableStateOf<String?>(null) } // « idDuLieu|2026-12-03 »
 
         // Premier lancement : position (approximative suffit), puis notifications
@@ -149,40 +138,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        when (screen) {
-            Screen.PLACES -> {
-                BackHandler { screen = Screen.WEATHER }
-                PlacesScreen(vm, onBack = { screen = Screen.WEATHER }, onAskLocation = askLocation,
-                    onOpen = { index -> targetPage = index; screen = Screen.WEATHER })
-                return
-            }
-            Screen.SETTINGS -> {
-                BackHandler { screen = Screen.WEATHER }
-                SettingsScreen(vm, onBack = { screen = Screen.WEATHER })
-                return
-            }
-            Screen.RADAR -> {
-                val place = pages.firstOrNull { it.id == radarPlace } ?: pages.firstOrNull()
-                BackHandler { screen = Screen.WEATHER }
-                if (place != null) { RadarScreen(place, onBack = { screen = Screen.WEATHER }); return }
-                screen = Screen.WEATHER
-            }
-            Screen.WEATHER -> Unit
-        }
-
-        if (pages.isEmpty()) {
-            // Ni position ni ville : on invite à en ajouter une
-            Box(Modifier.fillMaxSize()) {
-                SkyBackground(moodOf(null))
-                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    app.nuage.ui.GlyphIcon(app.nuage.ui.Glyph.CLOUD, 72.dp)
-                    Text("Ajoute une ville pour voir sa météo.", color = Color.White, fontSize = 16.sp)
-                    TextButton(onClick = { screen = Screen.PLACES }) { Text("Ajouter une ville", color = Color.White, fontWeight = FontWeight.SemiBold) }
-                }
-            }
-            return
-        }
-
         val pager = rememberPagerState(pageCount = { pages.size })
         LaunchedEffect(targetPage, pages.size) {
             if (targetPage in pages.indices) { pager.scrollToPage(targetPage); targetPage = -1 }
@@ -191,14 +146,109 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(openPlace, pages) {
             val id = openPlace ?: return@LaunchedEffect
             val i = pages.indexOfFirst { it.id == id }
-            if (i >= 0) { screen = Screen.WEATHER; pager.scrollToPage(i); vm.consumeOpenPlace() }
+            if (i >= 0) { dayDetail = null; settingsPage = null; tab = Tab.WEATHER; pager.scrollToPage(i); vm.consumeOpenPlace() }
             else if (pages.isNotEmpty() && id != app.nuage.data.Place.CURRENT_ID) vm.consumeOpenPlace()
         }
-        val current = pages.getOrNull(pager.currentPage) ?: pages.first()
-        val mood = moodOf(states[current.id]?.forecast)
+        val current = pages.getOrNull(pager.currentPage) ?: pages.firstOrNull()
+
+        // Retour : la liste des réglages, puis la météo, puis on quitte
+        BackHandler(enabled = tab != Tab.WEATHER) { if (tab == Tab.SETTINGS && settingsPage != null) settingsPage = null else tab = Tab.WEATHER }
+
+        val c = MaterialTheme.colorScheme
+        val holder = rememberSaveableStateHolder()
+        val behind = rememberGraphicsLayer()
+        val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val typing = WindowInsets.isImeVisible
+        BoxWithConstraints(Modifier.fillMaxSize().background(c.background)) {
+            val wide = maxWidth >= 840.dp
+            // Grand écran : l'heure est au-dessus de la colonne des onglets, pas du ciel
+            SystemBars(onDark = isDark() || (tab == Tab.WEATHER && !wide))
+            val still = tab == Tab.PLACES || tab == Tab.SETTINGS // écrans immobiles : le flou de la barre ne coûte rien
+            val bars = !wide && !typing && (tab != Tab.SETTINGS || settingsPage == null)
+            Row(Modifier.fillMaxSize()) {
+                if (wide) SideTabs(tab) { settingsPage = null; tab = it }
+                // Un sous-menu arrive de la droite et repart par là ; d'un onglet à l'autre, on change net
+                AnimatedContent(tab to settingsPage.takeIf { tab == Tab.SETTINGS },
+                    Modifier.weight(1f).fillMaxHeight().then(if (bars && still) Modifier.glassSource(behind) else Modifier), label = "écran",
+                    transitionSpec = {
+                        val t = tween<IntOffset>(320, easing = SoftCurve)
+                        when {
+                            targetState.first == initialState.first && targetState.second != null ->
+                                (slideInHorizontally(t) { it } togetherWith slideOutHorizontally(t) { -it / 4 }).apply { targetContentZIndex = 1f }
+                            targetState.first == initialState.first ->
+                                (slideInHorizontally(t) { -it / 4 } togetherWith slideOutHorizontally(t) { it }).apply { targetContentZIndex = -1f }
+                            else -> EnterTransition.None togetherWith ExitTransition.None
+                        }.using(null)
+                    }) { (shown, page) ->
+                    val low = if (!wide && page == null) nav + 88.dp else nav + 24.dp
+                    CompositionLocalProvider(LocalBottomPad provides low) {
+                        holder.SaveableStateProvider("$shown/$page") {
+                            when (shown) {
+                                Tab.WEATHER -> Weather(pages, states, current, pager, locating, problem, askLocation,
+                                    onAddPlace = { tab = Tab.PLACES }, onOpenDay = { dayDetail = it }, onOpenRadar = { tab = Tab.RADAR })
+                                Tab.RADAR -> if (current != null) RadarScreen(current) else Calm {
+                                    TitledList("Radar", Modifier.statusBarsPadding()) {
+                                        item { ScreenTitle("Radar") }
+                                        item { Text("Ajoute une ville pour voir la pluie autour d'elle.", color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp)) }
+                                        item { Button(onClick = { tab = Tab.PLACES }, Modifier.padding(20.dp)) { Text("Ajouter une ville") } }
+                                    }
+                                }
+                                Tab.PLACES -> Calm {
+                                    PlacesScreen(vm, onAskLocation = askLocation, onOpen = { index -> targetPage = index; tab = Tab.WEATHER })
+                                }
+                                Tab.SETTINGS -> Calm {
+                                    if (page == null) SettingsScreen(vm) { settingsPage = it }
+                                    else SettingsPageScreen(vm, page) { settingsPage = null }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (bars) FloatingTabs(tab, behind.takeIf { still }, Modifier.align(Alignment.BottomCenter).padding(bottom = maxOf(nav, 10.dp))) { settingsPage = null; tab = it }
+        }
+        // Détail d'un jour (feuille par-dessus la page)
+        dayDetail?.let { key ->
+            val (id, date) = key.split("|").let { it[0] to it.getOrNull(1) }
+            val place = pages.firstOrNull { it.id == id }
+            val f = place?.let { states[it.id]?.forecast }
+            val day = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+            if (place == null || f == null || day == null || f.daily.isEmpty()) { dayDetail = null; return@let }
+            DayDetailSheet(place, f, day, onDismiss = { dayDetail = null })
+        }
+    }
+
+    /** Fond gris des écrans calmes ; contenu centré, pas plus large qu'un grand téléphone. */
+    @Composable
+    private fun Calm(content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = 720.dp).fillMaxSize().imePadding()) { content() }
+        }
+    }
+
+    /** Les pages météo, une par lieu, sur leur ciel animé. */
+    @Composable
+    private fun Weather(
+        pages: List<Place>, states: Map<String, PlaceWeather>, current: Place?, pager: PagerState, locating: Boolean, problem: LocationProblem?,
+        askLocation: () -> Unit, onAddPlace: () -> Unit, onOpenDay: (String) -> Unit, onOpenRadar: () -> Unit,
+    ) {
+        if (current == null) {
+            // Ni position ni ville : on invite à en ajouter une
+            Box(Modifier.fillMaxSize()) {
+                SkyBackground(moodOf(null))
+                Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    app.nuage.ui.GlyphIcon(app.nuage.ui.Glyph.CLOUD, 88.dp)
+                    Text("Ajoute une ville pour voir sa météo.", color = Color.White, fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, bottom = 18.dp))
+                    SkyButton("Ajouter une ville", onAddPlace)
+                }
+            }
+            return
+        }
+        val low = LocalBottomPad.current
         Box(Modifier.fillMaxSize()) {
             // Ciel animé selon le temps du lieu affiché (fondu en changeant de page)
-            Crossfade(mood, animationSpec = tween(600), label = "ciel") { m -> SkyBackground(m) }
+            Crossfade(moodOf(states[current.id]?.forecast), animationSpec = tween(600), label = "ciel") { m -> SkyBackground(m) }
             HorizontalPager(pager, Modifier.fillMaxSize(), key = { pages.getOrNull(it)?.id ?: it }) { i ->
                 val place = pages.getOrNull(i) ?: return@HorizontalPager
                 WeatherPage(
@@ -211,42 +261,28 @@ class MainActivity : ComponentActivity() {
                             LocationProblem.NOT_FOUND -> vm.refresh(place)
                         }
                     },
-                    onOpenDay = { d -> dayDetail = "${place.id}|$d" },
-                    onOpenRadar = { radarPlace = place.id; screen = Screen.RADAR },
-                    bottomPadding = 64.dp,
+                    onOpenDay = { d -> onOpenDay("${place.id}|$d") },
+                    onOpenRadar = onOpenRadar,
+                    bottomPadding = low + 20.dp,
                 )
             }
-            // Barre du bas : villes, pages (flèche pour « Ma position »), réglages
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x00000000), Color(0xCC000000).copy(alpha = 0.55f), Color(0xE6000000).copy(alpha = 0.75f))))
-                    .navigationBarsPadding().padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { radarPlace = current.id; screen = Screen.RADAR }) { Icon(Icons.Rounded.Map, "Radar de pluie", tint = Color.White) }
-                IconButton(onClick = { screen = Screen.PLACES }) { Icon(Icons.AutoMirrored.Rounded.List, "Villes", tint = Color.White) }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    pages.forEachIndexed { i, p ->
-                        val on = i == pager.currentPage
-                        val tint = Color.White.copy(alpha = if (on) 1f else 0.4f)
-                        Box(Modifier.padding(horizontal = 4.dp).size(14.dp), contentAlignment = Alignment.Center) {
-                            if (p.isCurrent) Icon(Icons.Rounded.NearMe, null, tint = tint, modifier = Modifier.size(12.dp))
-                            else Box(Modifier.size(7.dp).clip(CircleShape).background(tint))
-                        }
-                    }
-                }
-                Box(Modifier.size(48.dp))
-                IconButton(onClick = { screen = Screen.SETTINGS }) { Icon(Icons.Rounded.Settings, "Réglages", tint = Color.White) }
-            }
+            if (pages.size > 1) PageDots(pages, pager.currentPage, Modifier.align(Alignment.BottomCenter).padding(bottom = low - 12.dp))
         }
-        // Détail d'un jour (feuille par-dessus la page)
-        dayDetail?.let { key ->
-            val (id, date) = key.split("|").let { it[0] to it.getOrNull(1) }
-            val place = pages.firstOrNull { it.id == id }
-            val f = place?.let { states[it.id]?.forecast }
-            val day = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
-            if (place == null || f == null || day == null || f.daily.isEmpty()) { dayDetail = null; return@let }
-            DayDetailSheet(place, f, day, onDismiss = { dayDetail = null })
+    }
+
+    /** Où l'on est parmi les lieux (flèche pour « Ma position »). */
+    @Composable
+    private fun PageDots(pages: List<Place>, at: Int, modifier: Modifier) {
+        Row(modifier.clip(CircleShape).background(Color(0xB3101C2C)).padding(horizontal = 8.dp, vertical = 3.dp)
+            .clearAndSetSemantics { contentDescription = "Lieu ${at + 1} sur ${pages.size}" }, verticalAlignment = Alignment.CenterVertically) {
+            if (pages.size > 12) Text("${at + 1} / ${pages.size}", color = Color.White, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+            else pages.forEachIndexed { i, p ->
+                val tint = Color.White.copy(alpha = if (i == at) 1f else 0.45f)
+                Box(Modifier.padding(horizontal = 3.dp).size(12.dp), contentAlignment = Alignment.Center) {
+                    if (p.isCurrent) Icon(Icons.Rounded.NearMe, null, tint = tint, modifier = Modifier.size(12.dp))
+                    else Box(Modifier.size(7.dp).clip(CircleShape).background(tint))
+                }
+            }
         }
     }
 }

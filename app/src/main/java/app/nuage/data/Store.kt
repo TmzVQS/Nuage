@@ -116,6 +116,11 @@ class Store(context: Context) {
     val morningTime: StateFlow<Int> = _morningTime.asStateFlow()
     fun setMorningTime(minutes: Int) { sp.edit { putInt(KEY_MORNING_TIME, minutes) }; _morningTime.value = minutes }
 
+    private val _theme = MutableStateFlow(sp.getString(KEY_THEME, null) ?: "system")
+    /** Apparence : « system », « light » ou « dark ». La page météo garde toujours son ciel. */
+    val theme: StateFlow<String> = _theme.asStateFlow()
+    fun setTheme(t: String) { sp.edit { putString(KEY_THEME, t) }; _theme.value = t }
+
     // ---------------------------------------------------------------- Unités
 
     private fun loadUnits() {
@@ -157,7 +162,7 @@ class Store(context: Context) {
 
     /**
      * Animation du ciel météo : en continu ; quelques secondes à chaque apparition puis figée
-     * (comme sur iPhone, le plus joli pour presque rien) ; ou image fixe redessinée chaque minute.
+     * (le plus joli pour presque rien) ; ou image fixe redessinée chaque minute.
      */
     enum class WallpaperMotion { ALWAYS, BRIEF, STILL }
 
@@ -234,6 +239,7 @@ class Store(context: Context) {
         const val KEY_NOTIFIED = "notified_alerts"
         const val KEY_ASKED = "asked_permissions"
         const val KEY_VIGILANCE = "vigilance_alerts"
+        const val KEY_THEME = "theme"
         const val KEY_MORNING = "morning"
         const val KEY_MORNING_TIME = "morning_time"
         const val KEY_U_TEMP = "unit_temp"

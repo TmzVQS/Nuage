@@ -8,32 +8,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nuage.NuageApp
 import app.nuage.data.Place
-import app.nuage.ui.Nuage
+import app.nuage.ui.*
 import app.nuage.ui.NuageTheme
 import app.nuage.work.Background
 
@@ -73,25 +67,25 @@ class WidgetConfigActivity : ComponentActivity() {
 
     @Composable
     private fun Screen(options: List<Triple<String?, String, String>>, current: String?, onChoose: (String?) -> Unit) {
-        val c = Nuage.colors
-        LazyColumn(Modifier.fillMaxSize().background(c.background), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item {
-                Text("Lieu du widget", color = c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.statusBarsPadding().padding(start = 20.dp, top = 20.dp, bottom = 4.dp))
-                Text("Pour ajouter une ville, ouvre Nuage › liste des villes.", color = c.textSecondary, fontSize = 14.sp,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp))
-            }
-            items(options, key = { it.first ?: "auto" }) { (id, name, detail) ->
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(c.surface).clickable { onChoose(id) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(name, color = c.text, fontSize = 17.sp)
-                        if (detail.isNotBlank()) Text(detail, color = c.textSecondary, fontSize = 13.sp)
+        val c = MaterialTheme.colorScheme
+        SystemBars()
+        val low = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
+        CompositionLocalProvider(LocalBottomPad provides low) {
+            Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.TopCenter) {
+                TitledList("Lieu du widget", Modifier.widthIn(max = 720.dp).statusBarsPadding()) {
+                    item { ScreenTitle("Lieu du widget") }
+                    itemsIndexed(options, key = { _, o -> o.first ?: "auto" }) { i, (id, name, detail) ->
+                        GroupRow(first = i == 0, last = i == options.lastIndex, onClick = { onChoose(id) }) {
+                            Column(Modifier.weight(1f)) {
+                                Text(name)
+                                if (detail.isNotBlank()) Text(detail, color = c.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp)
+                            }
+                            if (id == current) Icon(Icons.Rounded.Check, "Choisi", Modifier.padding(start = 12.dp).size(22.dp), tint = c.primary)
+                        }
                     }
-                    if (id == current) Icon(Icons.Rounded.Check, "Choisi", tint = c.accent)
+                    item { Footnote("Pour ajouter une ville, ouvre Nuage › Villes.", Modifier.padding(horizontal = 16.dp)) }
                 }
             }
-            item { Text("", modifier = Modifier.navigationBarsPadding()) }
         }
     }
 }
