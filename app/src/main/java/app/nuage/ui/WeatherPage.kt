@@ -584,7 +584,9 @@ private fun WindTile(speed: Double, gusts: Double, direction: Int, modifier: Mod
 @Composable
 private fun RainTodayTile(today: DayWeather?, tomorrow: DayWeather?, modifier: Modifier) {
     Tile("Précipitations", Icons.Rounded.Umbrella, modifier) {
-        BigValue(Units.precip(today?.precipitation ?: 0.0))
+        val mm = today?.precipitation ?: 0.0
+        // Averses annoncées mais cumul arrondi à zéro : « 0,0 mm » semblerait contredire le ciel affiché
+        BigValue(if (mm < 0.05 && today != null && WeatherCodes.isWet(today.code)) "Traces" else Units.precip(mm))
         Text("aujourd'hui", color = White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.weight(1f))
         Note(tomorrow?.let { "${Units.precip(it.precipitation)} prévus demain." } ?: "")

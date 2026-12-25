@@ -62,7 +62,7 @@ class Updater(private val context: Context) {
                     .header("Accept", "application/vnd.github+json")
                     .build()
             ).execute().use { r ->
-                if (!r.isSuccessful) error("HTTP ${r.code}")
+                if (!r.isSuccessful) error(httpText(r.code))
                 JSONObject(r.body.string())
             }
             val version = json.getString("tag_name").removePrefix("v")
@@ -83,7 +83,7 @@ class Updater(private val context: Context) {
                 )
             }
         } catch (t: Throwable) {
-            State.Error(t.message ?: t.javaClass.simpleName)
+            State.Error(friendly(t))
         }
     }
 
@@ -94,7 +94,7 @@ class Updater(private val context: Context) {
                 .header("User-Agent", Http.userAgent)
                 .header("Accept", "application/vnd.github+json")
                 .build()
-        ).execute().use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body.string() }
+        ).execute().use { r -> if (!r.isSuccessful) error(httpText(r.code)); r.body.string() }
         return changelog(org.json.JSONArray(body), current)
     }
 
@@ -124,7 +124,7 @@ class Updater(private val context: Context) {
             if (attempt == mine && _state.value == State.Installing) backToInstall(context.getString(app.nuage.R.string.update_install_stuck))
         } catch (t: Throwable) {
             installing = null
-            _state.value = State.Error(t.message ?: t.javaClass.simpleName)
+            _state.value = State.Error(friendly(t))
         } finally {
             busy.set(false)
         }
@@ -139,7 +139,7 @@ class Updater(private val context: Context) {
             file.delete()
             Http.client.newCall(Request.Builder().url(release.apkUrl).header("User-Agent", Http.userAgent).build())
                 .execute().use { r ->
-                    if (!r.isSuccessful) error("HTTP ${r.code}")
+                    if (!r.isSuccessful) error(httpText(r.code))
                     val total = r.body.contentLength().takeIf { it > 0 } ?: release.sizeBytes
                     r.body.byteStream().use { input ->
                         part.outputStream().use { out ->
@@ -297,4 +297,19 @@ class InstallReceiver : BroadcastReceiver() {
                 ?.onInstallFailed(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE), keepFile = false)
         }
     }
+}
+
+/** Refus de GitHub expliqué en clair, plutôt qu'un code. */
+internal fun httpText(code: Int): String = when (code) {
+    403, 429 -> "Trop de vérifications en peu de temps : GitHub demande d'attendre environ une heure."
+    404 -> "Aucune version trouvée sur GitHub pour l'instant."
+    else -> "GitHub ne répond pas correctement (code $code). À réessayer un peu plus tard."
+}
+
+/** Message compréhensible pour une vérification ou un téléchargement qui échoue. */
+internal fun friendly(t: Throwable): String = when (t) {
+    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
+        "Pas d'accès à Internet : connexion à vérifier, ou autorisation « Réseau » de l'appli dans les réglages d'Android."
+    is java.net.SocketTimeoutException -> "Connexion trop lente ou coupée. À réessayer un peu plus tard."
+    else -> t.message ?: t.javaClass.simpleName
 }
