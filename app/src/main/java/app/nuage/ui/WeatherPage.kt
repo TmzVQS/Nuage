@@ -717,7 +717,7 @@ private fun PollenTile(air: AirQuality?, modifier: Modifier) {
 private fun VigilanceCard(list: List<Vigilance>) {
     GlassCard("Vigilances officielles", Icons.Rounded.Warning, edge = vigilanceColor(list.maxOf { it.level })) {
         list.forEachIndexed { i, v ->
-            var open by remember(v.key) { androidx.compose.runtime.mutableStateOf(false) }
+            var open by androidx.compose.runtime.saveable.rememberSaveable(v.key) { androidx.compose.runtime.mutableStateOf(false) }
             if (i > 0) Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(0.5.dp).background(Faint))
             Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Réduire" else "Tout lire") { open = !open }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -733,7 +733,7 @@ private fun VigilanceCard(list: List<Vigilance>) {
                 Spacer(Modifier.height(4.dp))
                 Text(app.nuage.work.Background.period(v) + " · " + v.area, color = Dim, fontSize = 14.sp, lineHeight = 19.sp)
                 val text = listOf(v.description, v.instruction).filter { it.isNotBlank() }.joinToString("\n\n")
-                if (text.isNotBlank()) Text(text, color = White, fontSize = 14.sp, maxLines = if (open) Int.MAX_VALUE else 2,
+                if (text.isNotBlank()) Text(if (open) text else text.replace("\n\n", " "), color = White, fontSize = 14.sp, maxLines = if (open) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
         }

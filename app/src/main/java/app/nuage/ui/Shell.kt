@@ -63,7 +63,7 @@ fun Modifier.glassSource(layer: GraphicsLayer): Modifier = if (!canBlur) this el
 
 /**
  * Verre dépoli : le contenu derrière, flouté (Android 12 et plus), sous un voile de la couleur des cartes.
- * [source] null : voile uni, sans flou. C'est le cas sur le ciel animé et le radar, où flouter chaque image userait la batterie.
+ * [source] null : fond uni, sans flou. C'est le cas sur le ciel animé et le radar, où flouter chaque image userait la batterie.
  */
 @Composable
 fun Modifier.glass(source: GraphicsLayer?, shape: Shape): Modifier {
@@ -81,7 +81,7 @@ fun Modifier.glass(source: GraphicsLayer?, shape: Shape): Modifier {
                 blur.record { translate(-at.x, -at.y) { drawLayer(layer) } }
                 drawRect(if (dark) Color.Black else Color.White); drawLayer(blur)
             }
-            drawRect(veil.copy(alpha = if (layer != null) .82f else .98f))
+            drawRect(veil.copy(alpha = if (layer != null) .82f else 1f))
         }
         .border(.5.dp, if (dark) Color.White.copy(alpha = .14f) else Color.Black.copy(alpha = .06f), shape)
 }

@@ -45,10 +45,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -101,28 +103,35 @@ private data class Frame(val time: Long, val path: String)
  */
 private object Tiles {
     private val memory = object : LruCache<String, ImageBitmap>(160) {}
-    private val gate = Semaphore(4)
-    /** RainViewer limite chaque adresse IP (500 tuiles/min) : s'il refuse, on se tait une minute. */
-    @Volatile private var pausedUntil = 0L
+    /**
+     * Une file d'attente par service : le fond de carte n'attend pas les dizaines d'images de pluie, et un refus de
+     * RainViewer (500 tuiles/min par adresse IP) ne le bloque pas. Un service qui refuse est laissé tranquille une minute.
+     */
+    private class Source { val gate = Semaphore(4); @Volatile var pausedUntil = 0L }
+    private val map = Source()
+    private val rain = Source()
 
-    suspend fun load(context: Context, url: String, diskKey: String?): ImageBitmap? = withContext(Dispatchers.IO) {
+    /** [diskKey] : nom gardé sur le téléphone (fond de carte) ; [wanted] : la tuile est-elle encore à l'écran quand son tour arrive ? */
+    suspend fun load(context: Context, url: String, diskKey: String?, wanted: () -> Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
+        val from = if (diskKey != null) map else rain
         memory.get(url)?.let { return@withContext it }
         val file = diskKey?.let { File(File(context.cacheDir, "tiles").apply { mkdirs() }, "$it.png") }
         if (file != null && file.exists() && System.currentTimeMillis() - file.lastModified() < 14L * 86_400_000) {
             BitmapFactory.decodeFile(file.path)?.asImageBitmap()?.let { memory.put(url, it); return@withContext it }
         }
-        if (System.currentTimeMillis() < pausedUntil) return@withContext null
-        val bytes = gate.withPermit {
-            if (System.currentTimeMillis() < pausedUntil) return@withPermit null
+        val bytes = from.gate.withPermit {
+            if (System.currentTimeMillis() < from.pausedUntil || !wanted()) return@withPermit null
             runCatching {
                 Http.client.newCall(Request.Builder().url(url).header("User-Agent", Http.userAgent).build()).execute().use { r ->
-                    if (r.code == 429) pausedUntil = System.currentTimeMillis() + 60_000
+                    if (r.code == 429) from.pausedUntil = System.currentTimeMillis() + 60_000
                     if (r.isSuccessful) r.body.bytes() else null
                 }
             }.getOrNull()
-        } ?: return@withContext null
+        } // Pas de réseau : une carte un peu ancienne vaut mieux que pas de carte
+            ?: return@withContext file?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return@withContext null
-        if (file != null) runCatching { file.writeBytes(bytes) }
+        // Écrite à côté puis renommée : jamais de tuile à moitié enregistrée
+        if (file != null) runCatching { File(file.path + ".tmp").let { it.writeBytes(bytes); it.renameTo(file) } }
         memory.put(url, bmp)
         bmp
     }
@@ -152,11 +161,19 @@ fun RadarScreen(place: Place) {
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var index by remember { mutableIntStateOf(0) }
-    var playing by remember { mutableStateOf(true) }
-    var cx by remember { mutableDoubleStateOf(mercX(place.lon)) }
-    var cy by remember { mutableDoubleStateOf(mercY(place.lat)) }
-    var zoom by remember { mutableDoubleStateOf(7.0) }
+    var playing by rememberSaveable { mutableStateOf(true) }
+    var cx by rememberSaveable { mutableDoubleStateOf(mercX(place.lon)) }
+    var cy by rememberSaveable { mutableDoubleStateOf(mercY(place.lat)) }
+    var zoom by rememberSaveable { mutableDoubleStateOf(7.0) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
+    // La vue est gardée (rotation, passage par un autre onglet) ; si le lieu change ou si la position est trouvée, la carte suit
+    var atLat by rememberSaveable { mutableDoubleStateOf(place.lat) }
+    var atLon by rememberSaveable { mutableDoubleStateOf(place.lon) }
+    LaunchedEffect(place.lat, place.lon) {
+        if (kotlin.math.abs(place.lat - atLat) + kotlin.math.abs(place.lon - atLon) > 0.05) {
+            cx = mercX(place.lon); cy = mercY(place.lat); atLat = place.lat; atLon = place.lon
+        }
+    }
     val bitmaps = remember { mutableStateMapOf<String, ImageBitmap>() }
     val requested = remember { HashSet<String>() }
 
@@ -226,12 +243,12 @@ fun RadarScreen(place: Place) {
             order.forEach { i -> radar.forEach { (t, _, _) -> add(radarUrl(frames[i], radarLevel, t.first, t.second) to null) } }
         }
     }
-    // Tuiles manquantes (refus temporaire, réseau) : nouvel essai toutes les 20 s
+    // Tuiles manquantes (refus temporaire, réseau) : nouvel essai toutes les 8 s
     var retry by remember { mutableIntStateOf(0) }
     val neededNow by androidx.compose.runtime.rememberUpdatedState(needed)
     LaunchedEffect(Unit) {
         while (true) {
-            delay(20_000)
+            delay(8_000)
             if (neededNow.any { it.first !in bitmaps }) retry++
         }
     }
@@ -239,7 +256,7 @@ fun RadarScreen(place: Place) {
         needed.filter { it.first !in requested }.forEach { (url, disk) ->
             requested += url
             scope.launch {
-                val bmp = Tiles.load(context, url, disk)
+                val bmp = Tiles.load(context, url, disk) { neededNow.any { it.first == url } }
                 if (bmp != null) bitmaps[url] = bmp else requested -= url
             }
         }
@@ -259,11 +276,20 @@ fun RadarScreen(place: Place) {
             if (dark) timesAssign(ColorMatrix(floatArrayOf(0.42f, 0f, 0f, 0f, 0f, 0f, 0.46f, 0f, 0f, 0f, 0f, 0f, 0.56f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
         })
     }
+    // Sur la carte claire, la bruine beige se perdait : couleurs du radar plus vives et plus foncées (légende comprise)
+    val vivid = remember(dark) {
+        if (dark) null else ColorMatrix().apply {
+            setToSaturation(1.7f)
+            for (row in 0..2) for (col in 0..2) this[row, col] *= 0.78f
+            this[3, 3] = 1.35f
+        }
+    }
+    val rainFilter = remember(vivid) { vivid?.let { ColorFilter.colorMatrix(it) } }
     val low = LocalBottomPad.current
     val card = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth()
 
     Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF0B1018) else Color(0xFFE4E4E8))) {
-        Canvas(Modifier.fillMaxSize().onSizeChanged { viewport = it }
+        Canvas(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewport = it }
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, pan, zoomChange, _ ->
                     val world0 = tilePx * 2.0.pow(zoom)
@@ -282,9 +308,23 @@ fun RadarScreen(place: Place) {
                 detectTapGestures(onDoubleTap = { zoom = (zoom + 1).coerceIn(MIN_ZOOM, MAX_ZOOM) })
             }) {
             base.forEach { (t, off, s) ->
-                bitmaps[osmUrl(level, t.first, t.second)]?.let {
-                    drawImage(it, IntOffset.Zero, IntSize(it.width, it.height), IntOffset(off.x.roundToInt(), off.y.roundToInt()),
-                        IntSize(s.roundToInt() + 1, s.roundToInt() + 1), colorFilter = soft, filterQuality = FilterQuality.Medium)
+                val at = IntOffset(off.x.roundToInt(), off.y.roundToInt())
+                val whole = bitmaps[osmUrl(level, t.first, t.second)]
+                if (whole != null) drawImage(whole, IntOffset.Zero, IntSize(whole.width, whole.height), at,
+                    IntSize(s.roundToInt() + 1, s.roundToInt() + 1), colorFilter = soft, filterQuality = FilterQuality.Medium)
+                else {
+                    // Pas encore arrivée : en attendant, le morceau de la carte d'un niveau voisin déjà chargé
+                    val up = (1..4).firstOrNull { level - it >= 0 && bitmaps[osmUrl(level - it, t.first shr it, t.second shr it)] != null }
+                    if (up != null) bitmaps[osmUrl(level - up, t.first shr up, t.second shr up)]?.let {
+                        val part = it.width shr up
+                        val mask = (1 shl up) - 1
+                        drawImage(it, IntOffset((t.first and mask) * part, (t.second and mask) * part), IntSize(part, part), at,
+                            IntSize(s.roundToInt() + 1, s.roundToInt() + 1), colorFilter = soft, filterQuality = FilterQuality.Medium)
+                    } else for (i in 0..3) bitmaps[osmUrl(level + 1, t.first * 2 + i % 2, t.second * 2 + i / 2)]?.let {
+                        drawImage(it, IntOffset.Zero, IntSize(it.width, it.height),
+                            IntOffset((off.x + i % 2 * s / 2).roundToInt(), (off.y + i / 2 * s / 2).roundToInt()),
+                            IntSize((s / 2).roundToInt() + 1, (s / 2).roundToInt() + 1), colorFilter = soft, filterQuality = FilterQuality.Medium)
+                    }
                 }
             }
             val frame = frames.getOrNull(index)
@@ -294,7 +334,7 @@ fun RadarScreen(place: Place) {
                     ?: frames.indices.sortedBy { kotlin.math.abs(it - index) }.firstNotNullOfOrNull { bitmaps[radarUrl(frames[it], radarLevel, t.first, t.second)] }
                 img?.let {
                     drawImage(it, IntOffset.Zero, IntSize(it.width, it.height), IntOffset(off.x.roundToInt(), off.y.roundToInt()),
-                        IntSize(s.roundToInt() + 1, s.roundToInt() + 1), alpha = 0.85f, filterQuality = FilterQuality.Low)
+                        IntSize(s.roundToInt() + 1, s.roundToInt() + 1), alpha = 0.85f, colorFilter = rainFilter, filterQuality = FilterQuality.Low)
                 }
             }
             // Le lieu
@@ -363,13 +403,19 @@ fun RadarScreen(place: Place) {
                 Text("Faible", color = c.onSurfaceVariant, fontSize = 12.sp, lineHeight = 15.sp)
                 Box(Modifier.padding(horizontal = 8.dp).weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp))
                     .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFE8D9A8), Color(0xFF88DDEE),
-                        Color(0xFF1BAEE2), Color(0xFF00639A), Color(0xFFFFE600), Color(0xFFFF3B30)))))
+                        Color(0xFF1BAEE2), Color(0xFF00639A), Color(0xFFFFE600), Color(0xFFFF3B30)).map { k -> if (vivid == null) k else tinted(k, vivid) })))
                 Text("Très forte", color = c.onSurfaceVariant, fontSize = 12.sp, lineHeight = 15.sp)
             }
             Text("Carte © contributeurs OpenStreetMap · radar RainViewer",
                 color = c.onSurfaceVariant, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(start = 4.dp, top = 5.dp))
         }
     }
+}
+
+/** La couleur [k] passée par le même filtre que les images du radar. */
+private fun tinted(k: Color, m: ColorMatrix): Color {
+    fun row(r: Int) = (m[r, 0] * k.red + m[r, 1] * k.green + m[r, 2] * k.blue).coerceIn(0f, 1f)
+    return Color(row(0), row(1), row(2))
 }
 
 /** Bouton rond flottant sur la carte. */

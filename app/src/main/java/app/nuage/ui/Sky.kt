@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,7 +57,7 @@ fun skyGradient(m: SkyMood): List<Color> {
         m.phase == SkyMood.Phase.NIGHT -> listOf(Color(0xFF0B1230), Color(0xFF1A2550), Color(0xFF2B3466))
         m.phase == SkyMood.Phase.GOLDEN && !grey -> listOf(Color(0xFF3B4E8C), Color(0xFFB0679A), Color(0xFFF2A066))
         m.phase == SkyMood.Phase.GOLDEN -> listOf(Color(0xFF4A5470), Color(0xFF8C7484), Color(0xFFB99382))
-        k == WeatherCodes.Kind.SNOW -> listOf(Color(0xFF7D93AD), Color(0xFF9DB0C6), Color(0xFFC3D0DE))
+        k == WeatherCodes.Kind.SNOW -> listOf(Color(0xFF6B829E), Color(0xFF879DB6), Color(0xFFB4C3D3))
         grey -> listOf(Color(0xFF55687F), Color(0xFF71849A), Color(0xFF8A9BAE))
         k == WeatherCodes.Kind.PARTLY -> listOf(Color(0xFF2E6CB5), Color(0xFF4F8FD3), Color(0xFF80B4E6))
         else -> listOf(Color(0xFF1F63C2), Color(0xFF3D86DA), Color(0xFF6FAFEC))
@@ -96,7 +97,7 @@ fun SkyBackground(mood: SkyMood, modifier: Modifier = Modifier, animated: Boolea
     // Positions des particules tirées une seule fois
     val seeds = remember { List(90) { Triple(Random.nextFloat(), Random.nextFloat(), Random.nextFloat()) } }
     Box(modifier.fillMaxSize().background(Brush.verticalGradient(colors))) {
-        Canvas(Modifier.fillMaxSize()) { skyLayers(mood, seeds, t.floatValue) }
+        Canvas(Modifier.fillMaxSize().clipToBounds()) { skyLayers(mood, seeds, t.floatValue) }
     }
 }
 

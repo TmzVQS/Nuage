@@ -186,10 +186,11 @@ class MainActivity : ComponentActivity() {
                             when (shown) {
                                 Tab.WEATHER -> Weather(pages, states, current, pager, locating, problem, askLocation,
                                     onAddPlace = { tab = Tab.PLACES }, onOpenDay = { dayDetail = it }, onOpenRadar = { tab = Tab.RADAR })
-                                Tab.RADAR -> if (current != null) RadarScreen(current) else Calm {
+                                // Position pas encore trouvée (0, 0) : la carte montrerait un océan vide
+                                Tab.RADAR -> if (current != null && (current.lat != 0.0 || current.lon != 0.0)) RadarScreen(current) else Calm {
                                     TitledList("Radar", Modifier.statusBarsPadding()) {
                                         item { ScreenTitle("Radar") }
-                                        item { Text("Ajoute une ville pour voir la pluie autour d'elle.", color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp)) }
+                                        item { Text(if (current != null) "Ta position n'est pas encore connue. Ajoute une ville pour voir la pluie autour d'elle." else "Ajoute une ville pour voir la pluie autour d'elle.", color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp)) }
                                         item { Button(onClick = { tab = Tab.PLACES }, Modifier.padding(20.dp)) { Text("Ajouter une ville") } }
                                     }
                                 }
