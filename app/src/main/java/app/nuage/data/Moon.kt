@@ -82,6 +82,22 @@ object Moon {
         return alt + refraction(alt)
     }
 
+    /**
+     * Où en est la lune dans sa course à l'instant [at] : 0 à son lever, 1 à son coucher, null si elle est sous l'horizon.
+     * Cherchée d'instant en instant : son passage dure souvent d'un jour sur l'autre.
+     */
+    fun passage(at: Instant, lat: Double, lon: Double): Float? {
+        val now = at.toEpochMilli().toDouble()
+        fun up(ms: Double) = moonAltitude(ms, lat, lon) > 0.133 * RAD
+        if (!up(now)) return null
+        val step = 5 * 60_000.0
+        fun edge(dir: Int): Double? { for (i in 1..(20 * 12)) if (!up(now + dir * i * step)) return i * step; return null }
+        val since = edge(-1); val left = edge(1)
+        // Près des pôles, elle peut rester levée plusieurs jours : au milieu du ciel
+        if (since == null || left == null) return 0.5f
+        return (since / (since + left)).toFloat()
+    }
+
     fun phase(at: Instant): Phase {
         val d = toDays(at.toEpochMilli().toDouble())
         val s = sunCoords(d)

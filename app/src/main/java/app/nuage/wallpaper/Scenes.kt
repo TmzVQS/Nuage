@@ -10,6 +10,7 @@ import android.graphics.Shader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.unit.Density
@@ -17,9 +18,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import app.nuage.data.Forecast
+import app.nuage.data.Moon
 import app.nuage.data.WeatherCodes
 import app.nuage.ui.SkyMood
 import app.nuage.ui.moodOf
+import app.nuage.ui.skyFps
 import app.nuage.ui.skyGradient
 import app.nuage.ui.skyLayers
 import java.time.Duration
@@ -37,13 +40,15 @@ data class WeatherNow(
     val precipitation: Double,
     /** Avancée de la journée (0 = lever, 1 = coucher), null la nuit. */
     val dayProgress: Float?,
+    /** Course de la lune (0 = lever, 1 = coucher), null quand elle est sous l'horizon. */
+    val moonProgress: Float? = null,
 )
 
 /**
  * Météo de l'heure en cours : les prévisions couvrent plusieurs jours heure par heure, donc le
  * fond d'écran suit le temps même sans nouvelle requête (hors ligne, ou entre deux mises à jour).
  */
-fun weatherNow(f: Forecast, at: Instant = Instant.now()): WeatherNow {
+fun weatherNow(f: Forecast, at: Instant = Instant.now(), lat: Double? = null, lon: Double? = null): WeatherNow {
     val zone = runCatching { ZoneId.of(f.timezone) }.getOrDefault(ZoneId.systemDefault())
     val local = LocalDateTime.ofInstant(at, zone)
     // Même calcul que le widget et l'appli (temps, jour ou nuit, lueur du matin et du soir)
@@ -54,7 +59,9 @@ fun weatherNow(f: Forecast, at: Instant = Instant.now()): WeatherNow {
     val progress = if (rise != null && set != null && local.isAfter(rise) && local.isBefore(set)) {
         (Duration.between(rise, local).seconds.toDouble() / Duration.between(rise, set).seconds).toFloat()
     } else null
-    return WeatherNow(moodOf(now), now.current.precipitation, progress)
+    // Seulement quand on la dessine : la nuit, et dans la lueur du soir ou du matin une fois le soleil couché
+    val moon = if (lat != null && lon != null && progress == null) Moon.passage(at, lat, lon) else null
+    return WeatherNow(moodOf(now), now.current.precipitation, progress, moon)
 }
 
 /** Le ciel animé de Nuage, en plein écran. */
@@ -62,32 +69,42 @@ class WeatherScene {
     private val seeds = List(160) { Triple(Random.nextFloat(), Random.nextFloat(), Random.nextFloat()) }
     private val scope = CanvasDrawScope()
 
+    /** Dégradé du ciel, refait seulement quand le temps change. */
+    private var shown: Pair<SkyMood, Brush>? = null
+    private fun backdrop(m: SkyMood): Brush = shown?.takeIf { it.first == m }?.second ?: Brush.verticalGradient(skyGradient(m)).also { shown = m to it }
+
     /**
      * Images par seconde utiles pour ce temps : la pluie et la neige ont besoin de fluidité ; les
      * nuages et la brume avancent lentement (12 suffisent) ; un ciel dégagé ne fait que scintiller.
      */
-    fun fps(now: WeatherNow?): Int = when (now?.mood?.kind) {
-        WeatherCodes.Kind.RAIN, WeatherCodes.Kind.SHOWERS, WeatherCodes.Kind.FREEZING, WeatherCodes.Kind.STORM,
-        WeatherCodes.Kind.DRIZZLE, WeatherCodes.Kind.SNOW -> 24
-        WeatherCodes.Kind.FOG, WeatherCodes.Kind.CLOUDY, WeatherCodes.Kind.PARTLY -> 12
-        else -> 8
-    }
+    fun fps(now: WeatherNow?): Int = skyFps(now?.mood ?: SkyMood(WeatherCodes.Kind.CLOUDY, SkyMood.Phase.DAY), falling = 24, drifting = 12, still = 8)
 
     fun draw(canvas: android.graphics.Canvas, w: Float, h: Float, now: WeatherNow?, t: Float, moon: Bitmap?) {
         val mood = now?.mood ?: SkyMood(WeatherCodes.Kind.CLOUDY, SkyMood.Phase.DAY)
         val k = mood.kind
         scope.draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas), Size(w, h)) {
-            drawRect(Brush.verticalGradient(skyGradient(mood)))
-            // La lune dans sa vraie phase, la nuit, voilée s'il y a des nuages
-            if (mood.phase == SkyMood.Phase.NIGHT && moon != null && k in setOf(WeatherCodes.Kind.CLEAR, WeatherCodes.Kind.PARTLY, WeatherCodes.Kind.CLOUDY)) {
-                val d = (w * 0.17f).toInt()
-                drawImage(moon.asImageBitmap(), dstOffset = IntOffset((w * 0.70f).toInt(), (h * 0.15f).toInt()), dstSize = IntSize(d, d),
-                    alpha = if (k == WeatherCodes.Kind.CLOUDY) 0.30f else if (k == WeatherCodes.Kind.PARTLY) 0.75f else 0.95f)
-            }
+            drawRect(backdrop(mood))
             // Le soleil suit sa course : bas à l'est le matin, haut à midi, bas à l'ouest le soir
-            val sun = now?.dayProgress?.let { p -> Offset(w * (0.12f + 0.76f * p), h * (0.30f - 0.20f * sin(PI.toFloat() * p))) }
+            fun course(p: Float) = Offset(w * (0.12f + 0.76f * p), h * (0.30f - 0.20f * sin(PI.toFloat() * p)))
+            val sun = now?.dayProgress?.let(::course)
             val rain = now?.precipitation?.let { (25 + it * 35).toInt().coerceIn(25, 150) }
-            skyLayers(mood, seeds, t, sun = sun, rainCount = rain, starsFrac = 0.55f)
+            skyLayers(mood, seeds, t, sun = sun, rainCount = rain, starsFrac = 0.55f) {
+                // La lune fait pareil la nuit, de son vrai lever à son vrai coucher et dans sa vraie phase ; les nuages passent devant
+                val veil = when (k) {
+                    WeatherCodes.Kind.CLEAR -> 0.97f
+                    WeatherCodes.Kind.PARTLY -> 0.92f
+                    WeatherCodes.Kind.SHOWERS -> 0.65f
+                    WeatherCodes.Kind.CLOUDY -> 0.35f
+                    WeatherCodes.Kind.FOG -> 0.25f
+                    else -> 0f
+                } * if (mood.phase == SkyMood.Phase.GOLDEN) 0.6f else 1f
+                val c = now?.moonProgress?.let(::course)
+                if (c != null && moon != null && veil > 0f) {
+                    val r = w * 0.085f
+                    drawCircle(Brush.radialGradient(listOf(Color(0xFFDDE6FF).copy(alpha = 0.22f * veil), Color.Transparent), center = c, radius = r * 3.4f), radius = r * 3.4f, center = c)
+                    drawImage(moon.asImageBitmap(), dstOffset = IntOffset((c.x - r).toInt(), (c.y - r).toInt()), dstSize = IntSize((2 * r).toInt(), (2 * r).toInt()), alpha = veil)
+                }
+            }
         }
     }
 }

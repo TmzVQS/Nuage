@@ -193,7 +193,7 @@ class NuageWallpaperService : WallpaperService() {
             val place = Background.primaryPlace(app)
             if (place != null) { lat = place.lat; lon = place.lon }
             val f = place?.let { app.repo.loadCached(it) }
-            weather = f?.let { weatherNow(it) }
+            weather = f?.let { weatherNow(it, lat = lat, lon = lon) }
             // Le widget montre toujours le même ciel que le fond d'écran (sans requête, et seulement s'il a changé)
             scope.launch(Dispatchers.Default) { runCatching { NuageWidget.redrawIfStale(applicationContext) } }
             // Prévisions anciennes (téléphone resté hors ligne, mise à jour retardée) : on en redemande,

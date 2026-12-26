@@ -265,11 +265,19 @@ class NuageWidget : AppWidgetProvider() {
                 WeatherCodes.Kind.SHOWERS, WeatherCodes.Kind.FREEZING, WeatherCodes.Kind.SNOW)
             return when {
                 k == WeatherCodes.Kind.STORM -> R.drawable.widget_bg_storm
+                m.phase == SkyMood.Phase.NIGHT && k == WeatherCodes.Kind.RAIN -> R.drawable.widget_bg_rain_night
+                m.phase == SkyMood.Phase.NIGHT && k == WeatherCodes.Kind.SNOW -> R.drawable.widget_bg_snow_night
+                m.phase == SkyMood.Phase.NIGHT && k == WeatherCodes.Kind.FREEZING -> R.drawable.widget_bg_freezing_night
                 m.phase == SkyMood.Phase.NIGHT && grey -> R.drawable.widget_bg_grey_night
                 m.phase == SkyMood.Phase.NIGHT -> R.drawable.widget_bg_clear_night
                 m.phase == SkyMood.Phase.GOLDEN && grey -> R.drawable.widget_bg_golden_grey
                 m.phase == SkyMood.Phase.GOLDEN -> R.drawable.widget_bg_golden
                 k == WeatherCodes.Kind.SNOW -> R.drawable.widget_bg_snow_day
+                k == WeatherCodes.Kind.DRIZZLE -> R.drawable.widget_bg_drizzle_day
+                k == WeatherCodes.Kind.FOG -> R.drawable.widget_bg_fog_day
+                k == WeatherCodes.Kind.RAIN -> R.drawable.widget_bg_rain_day
+                k == WeatherCodes.Kind.SHOWERS -> R.drawable.widget_bg_showers_day
+                k == WeatherCodes.Kind.FREEZING -> R.drawable.widget_bg_freezing_day
                 grey -> R.drawable.widget_bg_grey_day
                 k == WeatherCodes.Kind.PARTLY -> R.drawable.widget_bg_partly_day
                 else -> R.drawable.widget_bg_clear_day

@@ -58,7 +58,7 @@ fun WallpaperSection(store: Store) {
     LifecycleResumeEffect(Unit) { active = NuageWallpaperService.isActive(context); onPauseOrDispose { } }
 
     Section("",
-        "Le temps qu'il fait là où tu es, la Terre éclairée comme en ce moment (lumières des villes côté nuit, ta position " +
+        "Le temps qu'il fait là où tu es (le soleil suit sa course du lever au coucher, la lune aussi, à ses vraies heures), la Terre éclairée comme en ce moment (lumières des villes côté nuit, ta position " +
             "en vert) ou la Lune dans sa phase du jour. Il utilise les prévisions et la position que Nuage a déjà : aucune " +
             "requête ni recherche de position en plus, et rien n'est dessiné quand il est caché (appli ouverte, écran éteint). " +
             "La Terre et la Lune ne bougent qu'une fois toutes les quelques minutes ; le ciel animé se fige en économie " +
@@ -107,7 +107,7 @@ private fun Preview(label: String, content: @Composable () -> Unit) {
 @Composable
 private fun WeatherPreview(app: NuageApp) {
     val now = remember {
-        Background.primaryPlace(app)?.let { app.repo.loadCached(it) }?.let { weatherNow(it) }
+        Background.primaryPlace(app)?.let { p -> app.repo.loadCached(p)?.let { weatherNow(it, lat = p.lat, lon = p.lon) } }
     }
     val scene = remember { WeatherScene() }
     val moon by produceState<Bitmap?>(null) {

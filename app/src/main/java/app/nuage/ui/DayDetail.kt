@@ -120,7 +120,7 @@ private fun DaySelector(f: Forecast, selected: LocalDate, onSelect: (LocalDate) 
 @Composable
 private fun DayHeader(place: Place, f: Forecast, d: DayWeather) {
     val isToday = d.date == f.current.time.toLocalDate()
-    val mood = SkyMood(WeatherCodes.kind(d.code), SkyMood.Phase.DAY)
+    val mood = SkyMood(WeatherCodes.kind(d.code), SkyMood.Phase.DAY, d.code)
     val white = Color.White
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))) {
         Box(Modifier.matchParentSize()) { SkyBackground(mood, animated = false) }

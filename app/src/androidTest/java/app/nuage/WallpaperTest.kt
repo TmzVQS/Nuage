@@ -91,26 +91,46 @@ class WallpaperTest {
         File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Chaque code météo a son image, de jour et de nuit : à comparer à l'œil, et jamais deux temps identiques. */
     @Test fun rendersEveryWeather() {
         val scene = WeatherScene()
-        val moon = Globe.renderMoon(context, 220, Instant.now(), southern = false)
+        val moon = Globe.renderMoon(context, 220, Instant.parse("2026-12-22T20:00:00Z"), southern = false)
         val w = 540; val h = 1170
-        val cases = listOf(
-            "clair_matin" to WeatherNow(SkyMood(WeatherCodes.Kind.CLEAR, SkyMood.Phase.DAY), 0.0, 0.2f),
-            "clair_midi" to WeatherNow(SkyMood(WeatherCodes.Kind.CLEAR, SkyMood.Phase.DAY), 0.0, 0.5f),
-            "coucher" to WeatherNow(SkyMood(WeatherCodes.Kind.CLEAR, SkyMood.Phase.GOLDEN), 0.0, 0.97f),
-            "nuit_claire" to WeatherNow(SkyMood(WeatherCodes.Kind.CLEAR, SkyMood.Phase.NIGHT), 0.0, null),
-            "eclaircies" to WeatherNow(SkyMood(WeatherCodes.Kind.PARTLY, SkyMood.Phase.DAY), 0.0, 0.4f),
-            "couvert" to WeatherNow(SkyMood(WeatherCodes.Kind.CLOUDY, SkyMood.Phase.DAY), 0.0, 0.5f),
-            "brouillard" to WeatherNow(SkyMood(WeatherCodes.Kind.FOG, SkyMood.Phase.DAY), 0.0, 0.5f),
-            "pluie_faible" to WeatherNow(SkyMood(WeatherCodes.Kind.RAIN, SkyMood.Phase.DAY), 0.3, 0.5f),
-            "forte_pluie" to WeatherNow(SkyMood(WeatherCodes.Kind.RAIN, SkyMood.Phase.DAY), 4.0, 0.5f),
-            "orage" to WeatherNow(SkyMood(WeatherCodes.Kind.STORM, SkyMood.Phase.DAY), 3.0, 0.5f),
-            "neige" to WeatherNow(SkyMood(WeatherCodes.Kind.SNOW, SkyMood.Phase.DAY), 1.0, 0.5f),
-            "nuit_nuageuse" to WeatherNow(SkyMood(WeatherCodes.Kind.PARTLY, SkyMood.Phase.NIGHT), 0.0, null),
-        )
-        cases.forEach { (name, now) -> save("meteo_$name", w, h) { scene.draw(it, w.toFloat(), h.toFloat(), now, 0.42f, moon) } }
-        assertEquals(cases.size, outDir.listFiles()!!.count { it.name.startsWith("meteo_") })
+        val codes = listOf(0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 61, 63, 65, 66, 71, 73, 75, 77, 80, 81, 82, 85, 95, 96)
+        val mm = mapOf(51 to 0.1, 53 to 0.2, 55 to 0.5, 61 to 0.5, 63 to 1.6, 65 to 4.0, 80 to 0.8, 81 to 2.0, 82 to 5.0, 95 to 3.0, 96 to 3.0)
+        val phases = listOf("jour" to SkyMood.Phase.DAY, "nuit" to SkyMood.Phase.NIGHT, "soir" to SkyMood.Phase.GOLDEN)
+        val tiny = HashMap<String, IntArray>()
+        for ((label, phase) in phases) for (code in codes + 1000) {
+            val windy = code == 1000
+            val real = if (windy) 2 else code
+            val now = WeatherNow(SkyMood(WeatherCodes.kind(real), phase, real, windy), mm[real] ?: 0.0,
+                if (phase == SkyMood.Phase.DAY) 0.35f else if (phase == SkyMood.Phase.GOLDEN) 0.97f else null, if (phase == SkyMood.Phase.NIGHT) 0.6f else null)
+            val name = "meteo_${label}_${"%04d".format(code)}"
+            save(name, w, h) { scene.draw(it, w.toFloat(), h.toFloat(), now, 0.42f, moon) }
+            val b = android.graphics.BitmapFactory.decodeFile(File(outDir, "$name.png").path)
+            tiny[name] = IntArray(w * h / 9).also { px -> var n = 0; for (y in 0 until h step 3) for (x in 0 until w step 3) px[n++] = b.getPixel(x, y) }
+        }
+        // Bruine et pluie, brouillard et ciel couvert, pluie et verglas… : nettement différents
+        fun gap(a: String, b: String): Double {
+            val p = tiny["meteo_$a"]!!; val q = tiny["meteo_$b"]!!
+            return p.indices.sumOf { i -> listOf(16, 8, 0).sumOf { s -> kotlin.math.abs((p[i] shr s and 255) - (q[i] shr s and 255)) }.toDouble() } / p.size / 3
+        }
+        for (label in listOf("jour", "nuit")) for ((a, b) in listOf("0053" to "0061", "0053" to "0063", "0045" to "0003", "0063" to "0066", "0063" to "0081", "0073" to "0063", "0045" to "0053", "0065" to "0063", "0095" to "0065")) {
+            val d = gap("${label}_$a", "${label}_$b")
+            android.util.Log.i("NuageTest", "écart $label $a/$b : ${"%.1f".format(d)}")
+            assertTrue("$label $a/$b : $d", d > 6)
+        }
+    }
+
+    /** Le soleil le jour, la lune la nuit : ils traversent l'écran de gauche à droite, plus haut au milieu de leur course. */
+    @Test fun sunAndMoonTravel() {
+        val scene = WeatherScene()
+        val moon = Globe.renderMoon(context, 220, Instant.parse("2026-12-24T01:00:00Z"), southern = false)
+        val w = 540; val h = 1170
+        for (p in listOf(0.05f, 0.3f, 0.5f, 0.7f, 0.95f)) {
+            save("course_soleil_${(p * 100).toInt()}", w, h) { scene.draw(it, w.toFloat(), h.toFloat(), WeatherNow(SkyMood(WeatherCodes.Kind.CLEAR, SkyMood.Phase.DAY), 0.0, p), 0.42f, moon) }
+            save("course_lune_${(p * 100).toInt()}", w, h) { scene.draw(it, w.toFloat(), h.toFloat(), WeatherNow(SkyMood(WeatherCodes.Kind.CLEAR, SkyMood.Phase.NIGHT), 0.0, null, p), 0.42f, moon) }
+        }
     }
 
     @Test fun rendersEarthAndMoonQuickly() {
