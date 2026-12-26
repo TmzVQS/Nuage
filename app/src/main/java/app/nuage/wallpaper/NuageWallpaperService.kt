@@ -145,7 +145,7 @@ class NuageWallpaperService : WallpaperService() {
         private fun isLocked() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
         /** Relance la courte animation (à chaque apparition du fond, et au déverrouillage). */
-        private fun startBrief() { briefEnd = SystemClock.uptimeMillis() + BRIEF_MS }
+        private fun startBrief() { briefEnd = SystemClock.uptimeMillis() + app.store.wallpaperMotion.value.seconds * 1000L }
 
         /**
          * Vitesse de l'animation du ciel (0 = figé) : en mode « quelques secondes », elle ralentit
@@ -156,7 +156,7 @@ class NuageWallpaperService : WallpaperService() {
             else -> when (app.store.wallpaperMotion.value) {
                 Store.WallpaperMotion.ALWAYS -> 1f
                 Store.WallpaperMotion.STILL -> 0f
-                Store.WallpaperMotion.BRIEF -> ((briefEnd - now) / SLOW_DOWN_MS.toFloat()).coerceIn(0f, 1f)
+                Store.WallpaperMotion.SHORT, Store.WallpaperMotion.BRIEF -> ((briefEnd - now) / SLOW_DOWN_MS.toFloat()).coerceIn(0f, 1f)
             }
         }
 
@@ -263,7 +263,7 @@ class NuageWallpaperService : WallpaperService() {
             // Vue de l'écran verrouillé : on guette le déverrouillage (Android n'envoie pas toujours
             // « déverrouillé » au fond d'écran) ; une simple question au système, 3 fois par seconde
             val watchUnlock = (space && animFrom == animTo && progress == 0f) ||
-                (!space && weatherLocked && app.store.wallpaperMotion.value == Store.WallpaperMotion.BRIEF)
+                (!space && weatherLocked && app.store.wallpaperMotion.value.seconds > 0)
             handler.removeCallbacks(unlockCheck)
             if (watchUnlock) handler.postDelayed(unlockCheck, 330L)
             // Prochaine image : fluide pendant une transition ou pour la pluie, sinon rare
@@ -325,8 +325,7 @@ class NuageWallpaperService : WallpaperService() {
 
     companion object {
         private const val ANIM_MS = 700L
-        // Animation courte : 5 s, dont la dernière seconde au ralenti
-        private const val BRIEF_MS = 5_000L
+        // Fin de l'animation courte (3 ou 5 s) au ralenti
         private const val SLOW_DOWN_MS = 1_200L
         // Centre de la France, tant qu'aucun lieu n'est connu
         private const val DEFAULT_LAT = 46.6

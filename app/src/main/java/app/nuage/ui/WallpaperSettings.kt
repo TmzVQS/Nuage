@@ -75,9 +75,9 @@ fun WallpaperSection(store: Store) {
             }
         }
         if (mode == Store.WallpaperMode.WEATHER) {
-            ChoiceRow("Animation", listOf(Store.WallpaperMotion.BRIEF to "5 s", Store.WallpaperMotion.ALWAYS to "Continue",
+            ChoiceRow("Animation", listOf(Store.WallpaperMotion.SHORT to "3 s", Store.WallpaperMotion.BRIEF to "5 s", Store.WallpaperMotion.ALWAYS to "Continue",
                 Store.WallpaperMotion.STILL to "Fixe"), motion, note = when (motion) {
-                Store.WallpaperMotion.BRIEF -> "Le ciel s'anime 5 secondes quand tu allumes l'écran, déverrouilles ou reviens à l'accueil, " +
+                Store.WallpaperMotion.SHORT, Store.WallpaperMotion.BRIEF -> "Le ciel s'anime ${motion.seconds} secondes quand tu allumes l'écran, déverrouilles ou reviens à l'accueil, " +
                     "puis se fige : presque rien en batterie."
                 Store.WallpaperMotion.ALWAYS -> "Pluie, neige et nuages bougent tant que le fond est visible."
                 Store.WallpaperMotion.STILL -> "Image fixe, mise à jour chaque minute : le plus économe."

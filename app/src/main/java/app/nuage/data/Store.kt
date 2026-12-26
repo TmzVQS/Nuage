@@ -164,7 +164,7 @@ class Store(context: Context) {
      * Animation du ciel météo : en continu ; quelques secondes à chaque apparition puis figée
      * (le plus joli pour presque rien) ; ou image fixe redessinée chaque minute.
      */
-    enum class WallpaperMotion { ALWAYS, BRIEF, STILL }
+    enum class WallpaperMotion(val seconds: Int = 0) { ALWAYS, SHORT(3), BRIEF(5), STILL }
 
     private val _wallpaperMotion = MutableStateFlow(
         runCatching { WallpaperMotion.valueOf(sp.getString(KEY_WALLPAPER_MOTION, null) ?: "") }.getOrElse {
